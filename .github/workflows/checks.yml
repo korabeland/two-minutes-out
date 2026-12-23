@@ -11,25 +11,18 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: checks-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
-      # The browser journey runs the Worker on made-up WMATA replies in Google Chrome,
-      # which ubuntu-latest already has installed.
-      - run: npm run e2e
+      # Google Chrome, which the browser journey needs, is already on ubuntu-latest.
+      - run: npm run check
