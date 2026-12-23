@@ -19,7 +19,7 @@ The app's displayed name is only in `app-name.json`. The WMATA wording and the w
 
 ## GitHub checks
 
-GitHub Actions runs `npm run check` on every pull request and on pushes to `main`, from `.github/workflows/checks.yml`. It runs on GitHub's free standard runner with read-only repository permissions and no secrets, so it uses the made-up test key and the recorded replies in `test/fixtures/`. Pull requests from forks get the same checks with the same limits. The live Cloudflare publish is not part of these checks.
+GitHub Actions runs `npm run check` on every pull request and on pushes to `main`, from `.github/workflows/checks.yml`. It runs on GitHub's free standard runner with read-only repository permissions and no secrets, so it uses the made-up test key and made-up replies in `test/fixtures/`. Pull requests from forks get the same checks with the same limits. The live Cloudflare publish is not part of these checks.
 
 ## Secrets
 
