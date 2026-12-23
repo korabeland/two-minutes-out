@@ -23,7 +23,7 @@ GitHub Actions runs `npm run check` on every pull request and on pushes to `main
 
 ## Publishing
 
-Every push to `main` publishes the app by itself: once `npm run check` has passed on that commit, the `publish` job in the same workflow runs `npm run publish:app`. Nobody runs a command. If a check or the publish fails, the version already live stays up. Saved routes, rides and their audits, sign-in and the Worker secrets are kept, and a ride that is running goes on being followed.
+Every push to `main` publishes the app by itself: once `npm run check` has passed on that commit, the `publish` job in the same workflow runs `npm run publish:app`. Nobody runs a command. If a check or the publish fails, the version already live stays up. Saved routes, sign-in and the Worker secrets are kept.
 
 - Only `main` publishes, and only from this public repository. A merge replaces whatever is live, including a branch someone published by hand for a test.
 - Each version this job publishes is labelled with its commit. `npx wrangler deployments list` shows them, newest last.
