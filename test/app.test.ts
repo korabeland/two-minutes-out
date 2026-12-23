@@ -187,6 +187,35 @@ describe('saved routes', () => {
     expect(route.trains.map((t: any) => [t.line, t.destination, t.min, t.endsBefore])).toEqual([['GR', 'Opal Terrace', '14', null]]);
   });
 
+  // From a check of the live feed: routes from the end of a line showed each time twice, because WMATA lists a
+  // train waiting there once per platform. Its fix must never hide two trains that share a minute.
+  it('show a train once where a line ends, though it is listed for both platforms', async () => {
+    await call('routes', 'POST', { from: 'K08', to: 'C01' });
+    const [route] = (await board()).routes;
+    expect(route.trains.map((t: any) => [t.line, t.destination, t.min])).toEqual([['OR', 'Glimmer Commons', '4']]);
+  });
+
+  it.each([
+    ['at one platform where a line ends', 'K08', [['1', '8'], ['1', '8']]],
+    ['of different lengths where a line ends', 'K08', [['1', '6'], ['2', '8']]],
+    ['on two tracks where the line runs on', 'K07', [['1', '8'], ['2', '8']]],
+  ])('show both trains that share a minute %s', async (_, from, trains) => {
+    await call('routes', 'POST', { from, to: 'C01' });
+    vi.stubGlobal('fetch', (url: string, init: RequestInit) =>
+      url.includes('/GetPrediction/')
+        ? Promise.resolve(
+            Response.json({
+              Trains: trains.map(([Group, Car]) => ({
+                LocationCode: from, Line: 'OR', DestinationName: 'Glimmer Commons', DestinationCode: 'D13', Min: '4', Car, Group,
+              })),
+            }),
+          )
+        : madeUpWmata(url, init),
+    );
+    const [route] = (await board()).routes;
+    expect(route.trains.map((t: any) => [t.min, t.cars])).toEqual(trains.map(([, cars]) => ['4', cars]));
+  });
+
   // The test data holds no Silver train to Rowan Commons at Glimmer Commons and no alert for Silver alone; both are written here.
   it('show the alerts of a train’s line even where its line list stops short of the route', async () => {
     await call('routes', 'POST', { from: 'D13', to: 'C01' });

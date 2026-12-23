@@ -14,6 +14,7 @@ const train = (line: string, destinationName: string, destinationCode: string | 
   destinationCode,
   min: '5',
   cars: '8',
+  platform: '1',
 });
 
 it.each([
