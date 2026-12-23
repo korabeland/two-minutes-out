@@ -57,6 +57,35 @@ export interface VehiclePosition {
   timestamp: number | null;
 }
 
+export interface BusStop {
+  id: string;
+  name: string;
+  routes: string[];
+}
+/** What a live arrival and a timetable row share, and so are matched on. */
+export interface BusTrip {
+  route: string;
+  direction: number;
+  /** The trip's start as HH:MM:SS. Past midnight the live feed counts on from 24. */
+  start: string;
+}
+export interface BusScheduled extends BusTrip {
+  /** Eastern time with no zone, such as 2026-12-24T00:10:08. */
+  time: string;
+  headsign: string;
+  /** Such as NORTH. */
+  heading: string;
+}
+export interface BusArrival extends BusTrip {
+  stop: string;
+  /** Unix seconds, 0 for a skipped stop without a time. */
+  at: number;
+  /** The bus will not serve this stop: the stop is skipped or the trip cancelled. */
+  skipped: boolean;
+  /** A vehicle is assigned to the trip. */
+  assigned: boolean;
+}
+
 export class WmataError extends Error {
   constructor(readonly reason: 'missing_key' | 'rejected_key' | 'unavailable') {
     super(reason);
@@ -175,6 +204,43 @@ export class Wmata {
     return parseTripUpdates(new Uint8Array(await response.arrayBuffer()));
   }
 
+  /** Every Metrobus stop. WMATA lists some entries under the number 0, which name no stop. */
+  async busStops(): Promise<BusStop[]> {
+    const body = await this.json<{ Stops: { StopID: string; Name: string; Routes: string[] | null }[] }>(
+      'Bus.svc/json/jStops',
+    );
+    return body.Stops.filter((s) => /^[1-9]\d*$/.test(s.StopID)).map((s) => ({
+      id: s.StopID,
+      name: s.Name,
+      routes: [...new Set(s.Routes ?? [])],
+    }));
+  }
+
+  /** One stop's timetable for one service day (YYYY-MM-DD), which runs past midnight. */
+  async busSchedule(stop: string, date: string): Promise<BusScheduled[]> {
+    const body = await this.json<{ ScheduleArrivals: Record<string, string>[] }>(
+      `Bus.svc/json/jStopSchedule?StopID=${encodeURIComponent(stop)}&Date=${date}`,
+    );
+    return body.ScheduleArrivals.map((a) => ({
+      route: a.RouteID!,
+      direction: Number(a.DirectionNum),
+      start: a.StartTime!.slice(11),
+      time: a.ScheduleTime!,
+      headsign: a.TripHeadsign ?? '',
+      heading: a.TripDirectionText ?? '',
+    }));
+  }
+
+  /** The live bus feed as sent; parseBusFeed reads the stops asked for. */
+  async busFeed(): Promise<Uint8Array> {
+    const response = await this.get('gtfs/bus-gtfsrt-tripupdates.pb');
+    try {
+      return new Uint8Array(await response.arrayBuffer());
+    } catch {
+      throw new WmataError('unavailable');
+    }
+  }
+
   async vehiclePositions(): Promise<VehiclePosition[]> {
     const response = await this.get('gtfs/rail-gtfsrt-vehiclepositions.pb');
     return parseVehiclePositions(new Uint8Array(await response.arrayBuffer()));
@@ -266,4 +332,130 @@ export function parseVehiclePositions(data: Uint8Array): VehiclePosition[] {
     station: stationOfStop(text(vehicle, 7)),
     timestamp: one(vehicle, 5)?.int ?? null,
   }));
+}
+
+/**
+ * The bus feed holds every bus in the region, so it is walked once and only rows of the wanted stops are built:
+ * stop numbers are compared as numbers without making strings of the others. A truncated or foreign reply
+ * throws, so that it is never taken for "no buses".
+ */
+export function parseBusFeed(data: Uint8Array, stops: Iterable<string>): { time: number; arrivals: BusArrival[] } {
+  const wanted = new Map([...stops].map((stop) => [Number(stop), stop]));
+  const arrivals: BusArrival[] = [];
+  let at = 0;
+  let time = 0;
+  const bad = () => new WmataError('unavailable');
+  const varint = () => {
+    let value = 0;
+    let scale = 1;
+    let byte: number;
+    do {
+      if (at >= data.length) throw bad();
+      byte = data[at++]!;
+      value += (byte & 127) * scale;
+      scale *= 128;
+    } while (byte & 128);
+    return value;
+  };
+  /** Where the length-delimited value starting here ends. */
+  const end = () => {
+    const to = varint() + at;
+    if (to > data.length) throw bad();
+    return to;
+  };
+  const skip = (tag: number) => {
+    const wire = tag & 7;
+    if (wire === 0) varint();
+    else if (wire === 2) at = end();
+    else if (wire === 5) at += 4;
+    else if (wire === 1) at += 8;
+    else throw bad();
+  };
+  // Tags below are (field number * 8 + wire type) of GTFS real-time.
+  const eventTime = () => {
+    const to = end();
+    let found = 0;
+    while (at < to) {
+      const tag = varint();
+      if (tag === 16) found = varint();
+      else skip(tag);
+    }
+    return found;
+  };
+  const stopUpdate = (hits: { stop: string; at: number; skipped: boolean }[]) => {
+    const to = end();
+    let arrival = 0;
+    let departure = 0;
+    let skipped = false;
+    let stop: string | undefined;
+    while (at < to) {
+      const tag = varint();
+      if (tag === 18) arrival = eventTime();
+      else if (tag === 26) departure = eventTime();
+      else if (tag === 34) {
+        const stopEnd = end();
+        let number = 0;
+        while (at < stopEnd) number = number * 10 + data[at++]! - 48;
+        stop = wanted.get(number);
+      } else if (tag === 40) skipped = varint() === 1;
+      else skip(tag);
+    }
+    if (stop) hits.push({ stop, at: arrival || departure, skipped });
+  };
+  const tripUpdate = () => {
+    const to = end();
+    const hits: { stop: string; at: number; skipped: boolean }[] = [];
+    let trip: [number, number] | null = null;
+    let assigned = false;
+    while (at < to) {
+      const tag = varint();
+      if (tag === 18) stopUpdate(hits);
+      else if (tag === 10) {
+        const tripEnd = end();
+        trip = [at, tripEnd];
+        at = tripEnd;
+      } else if (tag === 26) {
+        const vehicleEnd = end();
+        assigned = vehicleEnd > at;
+        at = vehicleEnd;
+      } else skip(tag);
+    }
+    if (!hits.length || !trip) return;
+    at = trip[0];
+    let route = '';
+    let start = '';
+    let direction = 0;
+    let cancelled = false;
+    while (at < trip[1]) {
+      const tag = varint();
+      if (tag === 18 || tag === 42) {
+        const textEnd = end();
+        const value = decoder.decode(data.subarray(at, textEnd));
+        if (tag === 18) start = value;
+        else route = value;
+        at = textEnd;
+      } else if (tag === 32) cancelled = varint() === 3;
+      else if (tag === 48) direction = varint();
+      else skip(tag);
+    }
+    at = to;
+    for (const hit of hits) arrivals.push({ ...hit, skipped: hit.skipped || cancelled, route, direction, start, assigned });
+  };
+  while (at < data.length) {
+    const tag = varint();
+    if (tag !== 10 && tag !== 18) {
+      skip(tag);
+      continue;
+    }
+    const to = end();
+    while (at < to) {
+      const inner = varint();
+      if (tag === 10 && inner === 24) time = varint();
+      else if (tag === 18 && inner === 26) tripUpdate();
+      else skip(inner);
+    }
+    if (at !== to) throw bad();
+  }
+  if (at !== data.length || !time) throw bad();
+  return { time, arrivals };
 }

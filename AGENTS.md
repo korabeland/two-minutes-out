@@ -1,6 +1,6 @@
 # Two Minutes Out
 
-A private web app for one person on Cloudflare's free Workers plan. It saves Metrorail routes and shows the next trains, rail delays and elevator outages for each.
+A private web app for one person on Cloudflare's free Workers plan. It saves Metrorail routes and shows the next trains, rail delays and elevator outages for each. Its server also saves Metrobus stops and answers with their bus times; the page does not show them yet.
 
 ## Build, test, publish
 
@@ -15,7 +15,7 @@ Needs Node 24 and, for the browser journey, Google Chrome.
 
 There is no separate build step. Before it runs or publishes, Wrangler runs `scripts/build.mjs`, which writes the passkey library, `index.html` and the manifest into `public/`. Edit the sources in `page/`.
 
-The app's displayed name is only in `app-name.json`. The WMATA wording and the word "Metro" for the rail system are not the app's name.
+The app's displayed name is only in `app-name.json`. The WMATA wording and the word "Metro" for the rail system and its buses are not the app's name.
 
 ## GitHub checks
 
@@ -53,15 +53,17 @@ A setup code works once. To add another passkey, set `SETUP_CODE` to a new value
 
 - Free plan only: no paid feature and no payment details.
 - A `workers.dev` address only. Do not touch korabeland.com, its DNS or Vercel.
-- Metrorail only. No ads, no analytics, no WMATA logo or map.
+- Metrorail and Metrobus only. No ads, no analytics, no WMATA logo or map.
 - Test data is always made up. WMATA's terms (section 8(a)) appear to forbid sharing its data, so never commit replies copied from its feeds.
 - All WMATA reading stays in `src/wmata.ts`, which has no screen code.
+- No location, no following a bus, no bus alerts and no bus ride log. Store no past bus times: only saved stops, the stop list and saved stops' timetables of the current days.
 - Show how old train data is, and keep the "subject to change without notice" wording.
 - The page refreshes only while visible.
 
 ## Layout
 
-- `src/store.ts`: the one Durable Object, with sign-in, sessions, saved routes and the kept station and travel answers.
+- `src/store.ts`: the one Durable Object, with sign-in, sessions, saved routes and bus stops, and the kept station, travel, stop list and timetable answers.
 - `src/board.ts`, `src/routes.ts`: what each saved route shows.
+- `src/buses.ts`, `src/bus-names.ts`: what each saved bus stop shows, the stop list for search and its tidied names.
 - `page/`, `public/`: the page. It holds no data.
-- `test/fixtures/`: made-up replies in the formats of WMATA's feeds, used by every test.
+- `test/fixtures/`: made-up replies in the formats of WMATA's feeds, used by the tests. The bus replies are in `test/bus-data.ts`, because their times follow the clock.
