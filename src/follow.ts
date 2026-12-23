@@ -29,6 +29,8 @@ export interface Followed {
   /** Latest times the feed gave, in Unix seconds. */
   departure: number | null;
   arrival: number;
+  /** The feed's own time at the last reading that held the train. */
+  seenAt: number;
   missingSince: number | null;
 }
 
@@ -42,6 +44,12 @@ export interface Tapped {
 }
 
 const assigned = (vehicle: string) => /^\d+$/.test(vehicle);
+
+/**
+ * Whether the last arrival read can be taken as what happened. A prediction still ahead when the train
+ * was last seen is not; a train that has since left the feed gets SETTLED of slack.
+ */
+export const reached = (f: Followed) => f.arrival <= f.seenAt + (f.missingSince === null ? 0 : SETTLED);
 
 /** Where a trip calls at the boarding station and then at the leaving station. */
 function calls(trip: TripUpdate, from: string[], to: string[]) {
@@ -75,6 +83,8 @@ export function findTrain(
     if (sign && network.place(last) !== sign) continue;
     // A train that ends before the rider's stop is followed to where it ends.
     const short = !trip.stops.some((s) => network.codes(leg.to).includes(s.station));
+    // With the sign unread, a trip that ends short may be going somewhere else altogether.
+    if (short && !sign) continue;
     const target = short ? last : leg.to;
     const to = network.codes(target);
     const found = calls(trip, from, to);
@@ -84,7 +94,7 @@ export function findTrain(
     best = {
       off,
       target,
-      followed: { tripId: trip.tripId, vehicleId: trip.vehicleId, from, to, ...found, missingSince: null },
+      followed: { tripId: trip.tripId, vehicleId: trip.vehicleId, from, to, ...found, seenAt: now, missingSince: null },
     };
   }
   return best && { followed: best.followed, target: best.target };
@@ -103,8 +113,7 @@ export function advance(
     const next = { ...followed, missingSince };
     if (at - missingSince < MISSING_LIMIT) return { followed: next, seen: false, ending: null };
     // A train reaching its last station can leave the feed before its arrival has aged.
-    const ending: Ending =
-      followed.arrival <= missingSince + SETTLED ? { status: 'arrived' } : { status: 'incomplete', reason: 'lost' };
+    const ending: Ending = reached(next) ? { status: 'arrived' } : { status: 'incomplete', reason: 'lost' };
     return { followed: next, seen: false, ending };
   }
   const settled = followed.departure !== null && followed.departure <= at - SETTLED;
@@ -114,6 +123,7 @@ export function advance(
     vehicleId: found.vehicleId,
     departure: settled ? followed.departure : (found.departure ?? followed.departure),
     arrival: found.arrival,
+    seenAt: at,
     missingSince: null,
   };
   return { followed: next, seen: true, ending: found.arrival <= at - PASSED ? { status: 'arrived' } : null };

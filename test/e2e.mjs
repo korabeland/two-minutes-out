@@ -145,6 +145,18 @@ try {
   }, promised);
   await audits.getByLabel('Actual arrival').fill(fiveLater);
   await shot(phone.page, '12-correcting');
+  // A save that does not get through leaves what was typed to try again.
+  await phone.page.route('**/api/rides/*', (route) => route.abort());
+  const failed = phone.page.waitForEvent('requestfailed');
+  await audits.getByRole('button', { name: 'Save correction' }).click();
+  await failed;
+  await phone.page.unroute('**/api/rides/*');
+  const reread = phone.page.waitForResponse('**/api/rides');
+  await phone.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await reread;
+  await new Promise((r) => setTimeout(r, 500));
+  assert.equal(await audits.getByLabel('Actual arrival').inputValue(), fiveLater);
+
   await audits.getByRole('button', { name: 'Save correction' }).click();
   await audits.getByText('5 min late').waitFor();
   await shot(phone.page, '13-corrected');

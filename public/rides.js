@@ -161,8 +161,10 @@ function correction(ride) {
     event.preventDefault();
     attempt(async () => {
       const changes = Object.fromEntries(inputs.flatMap((read) => read()));
+      const { rides } = await api(`rides/${ride.id}`, 'PATCH', changes);
+      // Forces a redraw, only once saved, so a failed save leaves what was typed.
       shownAudits = undefined;
-      show((await api(`rides/${ride.id}`, 'PATCH', changes)).rides);
+      show(rides);
     });
   };
   details.append(element('summary', 'Correct'), form);

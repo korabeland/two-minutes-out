@@ -10,8 +10,8 @@ import { tripFeed, type MadeUpTrip } from './feed';
 import { madeUpWmata } from './recorded';
 import { call, signIn, store } from './session';
 
-/** 2:00:00 pm in Washington on 4 January 2027, ahead of any real clock so no alarm fires by itself. */
-const T = 1799089200;
+/** 2:00:00 pm in Washington on 4 January 2057, ahead of any real clock so no alarm fires by itself. */
+const T = 2745860400;
 let feed: { at: number; trips: MadeUpTrip[] } | null;
 
 /** A Red Line train from Prairie Fields (A03) through Cedar Row (B01) and Nimbus Hill (B03) to Oak Gate (B11). */
@@ -158,6 +158,30 @@ describe('a followed ride', () => {
     expect((await rides())[0]).toMatchObject({ status: 'arrived', actualArrival: T + 1440, minutesLate: 0 });
   });
 
+  it('does not take an old prediction for the arrival when the train vanished long before it', async () => {
+    await start();
+    await reading(1300, [train(T + 840, T + 1440)]);
+    await reading(1400, []);
+    await reading(1525, []);
+    expect((await rides())[0]).toMatchObject({ status: 'incomplete', reason: 'lost', actualArrival: null });
+  });
+
+  it('claims no departure for a train last seen before it was due to leave', async () => {
+    await start();
+    await reading(20, [train(T + 840, T + 1440)]);
+    await reading(900, []);
+    await reading(1030, []);
+    expect((await rides())[0]).toMatchObject({ status: 'incomplete', actualDeparture: null });
+  });
+
+  it('has arrived when stopped after the train got there', async () => {
+    await start();
+    await reading(1450, [train(T + 840, T + 1440)]);
+    expect((await rides())[0].status).toBe('running');
+    await call(`rides/${(await rides())[0].id}/stop`, 'POST', {});
+    expect((await rides())[0]).toMatchObject({ status: 'arrived', actualArrival: T + 1440, minutesLate: 0 });
+  });
+
   it('is incomplete, not late, when stopped early', async () => {
     await start();
     const { id } = (await rides())[0];
@@ -181,6 +205,26 @@ describe('a followed ride', () => {
     expect(await alarmSet()).toBe(false);
   });
 
+  it('keeps its alarm when saving the reading fails', async () => {
+    await start();
+    await runInDurableObject(store(), async (_, state) => {
+      const broken = () => {
+        throw new Error('storage failed');
+      };
+      vi.spyOn(state.storage, 'transactionSync').mockImplementation(broken);
+      const exec = state.storage.sql.exec.bind(state.storage.sql);
+      vi.spyOn(state.storage.sql, 'exec').mockImplementation((query: string, ...values: any[]) =>
+        query.startsWith('INSERT OR IGNORE INTO readings') ? broken() : exec(query, ...values),
+      );
+    });
+    // Past 3 hours, where the ride is ended without a feed read.
+    await reading(3 * 3600 + 20, null);
+    expect(await alarmSet()).toBe(true);
+    vi.restoreAllMocks();
+    await reading(3 * 3600 + 40, null);
+    expect((await rides())[0]).toMatchObject({ status: 'incomplete', reason: 'time_limit' });
+  });
+
   it('is the only one', async () => {
     await start();
     const second = await start();
@@ -194,6 +238,13 @@ describe('the tapped train', () => {
     const elsewhere: MadeUpTrip = { trip: 'other', train: '700', stops: [['A03', null, T + 840], ['B03', T + 1400, null]] };
     await start([elsewhere, train(T + 1500, T + 2100, { number: '800' }), train(T + 900, T + 1500)]);
     expect((await rides())[0]).toMatchObject({ train: '901', promisedDeparture: T + 900 });
+  });
+
+  it('is not a short trip when its destination cannot be read', async () => {
+    const short: MadeUpTrip = { trip: 'short', train: '700', stops: [['A03', null, T + 840], ['A01', T + 1100, null]] };
+    feed = { at: Math.floor(Date.now() / 1000), trips: [short] };
+    const response = await call('rides', 'POST', { route, ...tapped, destination: 'Nowhere Known' });
+    expect([response.status, await response.json()]).toEqual([409, { error: 'no_train' }]);
   });
 
   it('is refused when the feed shows no train at that time', async () => {
@@ -219,8 +270,8 @@ describe('a saved audit', () => {
     await call(`rides/${(await only()).id}/stop`, 'POST', {});
     expect(await csv()).toEqual([
       'Date,From,To,Line,Train,Cars,Result,Promised departure,Actual departure,Promised arrival,Actual arrival,Minutes late',
-      '2027-01-04,Prairie Fields,Nimbus Hill,RD,901,8,arrived,2027-01-04 14:14:00,2027-01-04 14:14:00,2027-01-04 14:24:00,2027-01-04 14:25:00,1',
-      '2027-01-04,Prairie Fields,Nimbus Hill,RD,901,8,incomplete (stopped),2027-01-04 14:40:40,,2027-01-04 14:50:40,,',
+      '2057-01-04,Prairie Fields,Nimbus Hill,RD,901,8,arrived,2057-01-04 14:14:00,2057-01-04 14:14:00,2057-01-04 14:24:00,2057-01-04 14:25:00,1',
+      '2057-01-04,Prairie Fields,Nimbus Hill,RD,901,8,incomplete (stopped),2057-01-04 14:40:40,,2057-01-04 14:50:40,,',
     ]);
   });
 

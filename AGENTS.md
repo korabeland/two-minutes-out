@@ -1,6 +1,6 @@
 # Two Minutes Out
 
-A private web app for one person on Cloudflare's free Workers plan. It saves Metrorail routes and shows the next trains, rail delays and elevator outages for each.
+A private web app for one person on Cloudflare's free Workers plan. It saves Metrorail routes and shows the next trains, rail delays and elevator outages for each. It follows a ride on a tapped train and keeps an audit of it.
 
 ## Build, test, publish
 

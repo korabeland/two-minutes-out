@@ -1,6 +1,6 @@
-// The one Durable Object: passkeys, sessions, saved routes and the cache of WMATA reads.
-// Sign-in runs here because a Durable Object is allowed far more computing per request than
-// the free plan's Worker.
+// The one Durable Object: passkeys, sessions, saved routes, rides and the cache of WMATA reads.
+// Its alarm follows a running ride. Sign-in runs here because a Durable Object is allowed far
+// more computing per request than the free plan's Worker.
 import {
   generateAuthenticationOptions,
   generateRegistrationOptions,

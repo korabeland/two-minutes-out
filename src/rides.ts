@@ -1,5 +1,5 @@
 // The ride being followed, the saved audits and each ride's log of readings.
-import { advance, findTrain, type Ending, type Followed, type Tapped } from './follow';
+import { advance, findTrain, reached, type Ending, type Followed, type Tapped } from './follow';
 import type { Network, Leg } from './routes';
 import type { Wmata } from './wmata';
 
@@ -127,14 +127,14 @@ export class Rides {
     this.sql.exec('INSERT OR IGNORE INTO readings VALUES (?, ?, ?, ?)', ride, at, feedAt, JSON.stringify({ event, ...train }));
   }
 
-  private finish(ride: number, followed: Followed, ending: Ending, at: number) {
+  private finish(ride: number, followed: Followed, ending: Ending) {
     this.sql.exec(
       `UPDATE rides SET status = ?, reason = ?, train = ?, actualDeparture = ?, actualArrival = ?, followed = NULL
        WHERE id = ?`,
       ending.status,
       ending.status === 'incomplete' ? ending.reason : null,
       followed.vehicleId,
-      followed.departure !== null && followed.departure <= at ? followed.departure : null,
+      followed.departure !== null && followed.departure <= followed.seenAt ? followed.departure : null,
       ending.status === 'arrived' ? followed.arrival : null,
       ride,
     );
@@ -142,19 +142,21 @@ export class Rides {
 
   /** One alarm. The next is set before anything that can fail, so a fault costs one reading. */
   async tick(): Promise<void> {
-    const ride = this.running();
-    if (!ride) return;
     const now = Date.now();
     await this.storage.setAlarm(now + EVERY);
-    if (ride.readAt !== null && now - ride.readAt < REPEAT) return;
+    let ride: Row | null = null;
     try {
+      ride = this.running();
+      if (!ride) return await this.storage.deleteAlarm();
+      if (ride.readAt !== null && now - ride.readAt < REPEAT) return;
       const expired = now - ride.startedAt * 1000 >= RIDE_LIMIT;
       const feed = expired ? null : await this.wmata().tripFeed();
       // Stop may have been pressed while the feed was read.
       const current = this.running();
       if (current?.id !== ride.id) return;
       const followed = JSON.parse(current.followed!) as Followed;
-      if (!feed) return this.end(current, followed, { status: 'incomplete', reason: 'time_limit' }, now);
+      // Awaited so that a failure lands in the catch below.
+      if (!feed) return await this.end(current, followed, { status: 'incomplete', reason: 'time_limit' }, now);
       const step = advance(followed, feed.trips, feed.at, current.startedAt);
       this.storage.transactionSync(() => {
         this.sql.exec(
@@ -162,30 +164,37 @@ export class Rides {
           JSON.stringify(step.followed),
           step.followed.vehicleId,
           now,
-          ride.id,
+          current.id,
         );
-        this.note(ride.id, now, feed.at, step.followed, step.seen ? 'seen' : 'missing');
-        if (step.ending) this.finish(ride.id, step.followed, step.ending, feed.at);
+        this.note(current.id, now, feed.at, step.followed, step.seen ? 'seen' : 'missing');
+        if (step.ending) this.finish(current.id, step.followed, step.ending);
       });
       if (step.ending) await this.storage.deleteAlarm();
     } catch (error) {
       console.error('ride reading failed', error instanceof Error ? error.name : '');
-      this.note(ride.id, now, null, null, 'unread');
+      try {
+        if (ride) this.note(ride.id, now, null, null, 'unread');
+      } catch {
+        // Storage itself may be what failed. The line above has already recorded it.
+      }
     }
   }
 
   private async end(ride: Row, followed: Followed, ending: Ending, now: number) {
     this.storage.transactionSync(() => {
       this.note(ride.id, now, null, followed, ending.status === 'incomplete' ? ending.reason : ending.status);
-      this.finish(ride.id, followed, ending, Math.floor(now / 1000));
+      this.finish(ride.id, followed, ending);
     });
     await this.storage.deleteAlarm();
   }
 
+  /** Stop pressed. A ride whose train had already got there arrived. */
   async stop(id: number): Promise<boolean> {
     const ride = this.running();
     if (ride?.id !== id) return false;
-    await this.end(ride, JSON.parse(ride.followed!) as Followed, { status: 'incomplete', reason: 'stopped' }, Date.now());
+    const followed = JSON.parse(ride.followed!) as Followed;
+    const ending: Ending = reached(followed) ? { status: 'arrived' } : { status: 'incomplete', reason: 'stopped' };
+    await this.end(ride, followed, ending, Date.now());
     return true;
   }
 
