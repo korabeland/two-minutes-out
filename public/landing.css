@@ -1,0 +1,189 @@
+/* The page for anyone who is not signed in. landing.js draws the map behind it and changes size at the same widths as here. */
+@font-face {
+  font-family: 'Atkinson Hyperlegible Next';
+  src: url('/atkinson-next.woff2') format('woff2');
+  font-weight: 200 800;
+  font-display: swap;
+}
+
+.lp {
+  /* One pixel at the usual text size. Its words grow with the reader's own size as far as the drawing leaves them room. */
+  --u: clamp(0.9px, calc(1rem / 17), 1.6px);
+  container-type: inline-size;
+  overflow: clip;
+  /* On a very wide screen the page stays together in the middle, and the lines alone run on to the edge. */
+  padding-inline: max(env(safe-area-inset-left), (100% - 1680px) / 2) max(env(safe-area-inset-right), (100% - 1680px) / 2);
+  font-family: 'Atkinson Hyperlegible Next', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  font-size: calc(18 * var(--u));
+  font-weight: 430;
+  letter-spacing: normal;
+  line-height: 1.42;
+}
+.lp-page { --pad: 20px; position: relative; opacity: 0; }
+/* Until the drawing has its first shape, half a page would show. */
+.lp-page.drawn { opacity: 1; }
+.lp-page > :not(.lp-lines) { position: relative; }
+.lp main { max-width: none; }
+.lp :is(h1, h2, h3, p, ul) { margin: 0; padding: 0; }
+.lp :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+
+.lp-lines { position: absolute; left: 0; top: 0; pointer-events: none; }
+.lp-lines .train { transition: none; }
+.lp-lines .planned { stroke: var(--line-SV); }
+.lp-lines .train rect { stroke-width: 2.4; }
+.lp-lines .train path { stroke-width: 2.2; }
+.lp-lines .train.hollow rect { stroke-width: 2.4; stroke-dasharray: 4.5 2.9; }
+
+.lp-name { gap: 10px; min-height: 44px; padding: max(20px, env(safe-area-inset-top)) var(--pad) 0; font-size: calc(19 * var(--u)); font-weight: 750; letter-spacing: -0.01em; }
+.lp-name i { flex: none; width: 20px; height: 20px; border: 5px solid var(--ink); border-radius: 50%; }
+.lp-name span { min-width: 0; overflow-wrap: anywhere; }
+
+.lp-hero { padding: 26px var(--pad) 0; }
+.lp :is(h1, h2) { font-weight: 800; letter-spacing: -0.04em; line-height: 0.9; text-wrap: balance; }
+.lp h1 { font-size: 20cqi; }
+.lp h2 { font-size: calc(46 * var(--u)); line-height: 0.96; }
+.lp .lp-lede { max-width: 27em; margin-top: 20px; font-size: calc(20 * var(--u)); line-height: 1.36; text-wrap: pretty; }
+.lp-act { margin-top: 24px; }
+.lp .btn { height: auto; border: 0; box-shadow: none; font-size: calc(19 * var(--u)); letter-spacing: -0.01em; line-height: 1.2; white-space: normal; text-wrap: balance; transition: none; }
+.lp .lp-go { min-height: 58px; padding: 8px 30px; border-radius: 29px; background: var(--ink); color: var(--paper); font-weight: 720; }
+.lp .lp-go:active { scale: 0.985; }
+@media (hover: hover) { .lp .lp-go:hover { background: color-mix(in srgb, var(--ink) 86%, var(--paper)); } }
+.lp .lp-note { max-width: 17em; color: var(--ink-2); font-size: calc(16 * var(--u)); line-height: 1.4; }
+.lp-act .lp-note:not(:empty) { margin-top: 12px; }
+
+/* A stop on the page. --in is where its words begin, clear of the lines that still run on. */
+.lp-stop { padding: 104px 16px 0 var(--in, var(--pad)); }
+.lp-stop.lp-first { padding-top: 0; }
+.lp-say p { max-width: 25em; margin-top: 14px; text-wrap: pretty; }
+.lp-first .lp-say { margin-top: 14px; }
+.lp-scene { margin-top: 34px; }
+.lp-first .lp-scene { margin-top: 0; }
+.lp-num, .lp-num > div { display: flex; align-items: flex-end; gap: 10px; }
+.lp-num { font-weight: 800; letter-spacing: -0.03em; }
+.lp-num b { padding-bottom: 0.02em; font-size: min(calc(118 * var(--u)), 34cqi); font-weight: 800; letter-spacing: -0.05em; line-height: 0.74; }
+.lp-num span { font-size: min(calc(24 * var(--u)), 8cqi); line-height: 1.05; }
+.lp-num small { display: block; margin-top: 3px; color: var(--ink-2); font-size: min(calc(17 * var(--u)), 5.5cqi); font-weight: 600; letter-spacing: 0; white-space: nowrap; }
+.lp-num.old { flex-wrap: wrap; row-gap: 16px; color: var(--ink-2); }
+.lp-num.old > div { gap: 12px; max-width: 100%; }
+.lp-tag { --warn-paper: var(--paper); display: flex; align-items: center; gap: 8px; margin-bottom: 16px; font-size: calc(17 * var(--u)); font-weight: 700; line-height: 1.25; }
+.lp-tag svg { width: calc(22 * var(--u)); height: calc(22 * var(--u)); stroke-width: 2; }
+.lp-tag.warn { color: var(--warn); }
+.lp-tag.old { color: var(--ink-2); }
+
+/* Two stations. The line and its rings are drawn through the two empty <i>. A name breaks between its words, never inside one. */
+.lp-rail { position: relative; height: calc(38px + 54 * var(--u)); margin-top: 22px; font-size: min(calc(17 * var(--u)), 5.7cqi); font-weight: 700; line-height: 1.12; }
+.lp-rail i { position: absolute; top: 14px; }
+.lp-rail .a { left: 72px; }
+.lp-rail .b { right: 16px; }
+.lp-rail span { position: absolute; top: 38px; min-width: min-content; overflow-wrap: normal; }
+.lp-rail span.a { left: 56px; width: 96px; }
+.lp-rail span.b { right: 0; width: 96px; text-align: end; }
+
+.lp-frame { display: flex; align-items: flex-end; justify-content: center; height: 210px; margin: 34px 6px 0 22px; padding: 0 20px 34px; color: var(--ink-2); font-size: calc(17 * var(--u)); }
+
+.lp .lp-plan { display: grid; gap: 34px; margin-top: 44px; padding-left: 46px; list-style: none; }
+.lp-plan li { position: relative; }
+.lp-plan i { position: absolute; left: -24px; top: 13px; }
+.lp h3 { font-size: calc(25 * var(--u)); font-weight: 800; letter-spacing: -0.025em; line-height: 1.05; }
+.lp-plan p { max-width: 22em; margin-top: 6px; text-wrap: pretty; }
+
+.lp-do { margin: 30px 0 0 12px; }
+.lp-more { margin: 14px 0 0 12px; }
+.lp-more .lp-note:not(:empty) { margin-bottom: 6px; }
+.lp #use-code { min-height: 44px; padding: 8px 0; border-radius: 6px; color: var(--ink); font-size: calc(17 * var(--u)); font-weight: 600; text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 0.22em; }
+form.lp-do { display: grid; justify-items: start; margin: 26px 0 0; }
+.lp .label { font-size: calc(18 * var(--u)); font-weight: 700; line-height: 1.42; }
+.lp .input { width: 100%; max-width: 320px; height: auto; min-height: 58px; margin: 8px 0 18px; padding: 8px 18px; border: 3px solid var(--ink); border-radius: 14px; background: var(--paper); box-shadow: none; color: var(--ink); font-size: calc(22 * var(--u)); font-weight: 700; letter-spacing: 0.08em; }
+form.lp-do .lp-go { margin-left: 12px; }
+
+.lp-foot { padding: 86px var(--pad) calc(40px + env(safe-area-inset-bottom)); color: var(--ink-2); font-size: calc(15 * var(--u)); line-height: 1.45; }
+.lp-foot p { max-width: 38em; }
+.lp .lp-foot p + p { margin-top: 6px; }
+
+@container (max-width: 349.98px) {
+  .lp h2 { font-size: calc(42 * var(--u)); }
+  .lp-num.old { gap: 7px; }
+  .lp-num.old > span { font-size: min(calc(20 * var(--u)), 8cqi); }
+  .lp-num b { font-size: min(calc(104 * var(--u)), 34cqi); }
+  .lp-rail .a { left: 58px; }
+  .lp-rail span.a { left: 42px; }
+  .lp-rail span.b { width: 76px; }
+}
+
+@container (min-width: 600px) {
+  .lp-page { --pad: 40px; }
+  .lp h1 { font-size: 16cqi; }
+  .lp h2 { font-size: calc(64 * var(--u)); }
+  .lp .lp-note { max-width: 22em; }
+  .lp-stop { padding-right: 40px; }
+  .lp-say p { font-size: calc(20 * var(--u)); }
+  .lp-num b { font-size: calc(160 * var(--u)); }
+  .lp-rail span.a { width: 200px; }
+  .lp-rail span.b { width: 180px; }
+  .lp-frame { max-width: 460px; height: 280px; }
+
+  .lp-lines .ring { stroke-width: 6; }
+  .lp-lines .train rect { stroke-width: 3.4; }
+  .lp-lines .train path { stroke-width: 3.1; }
+  .lp-lines .train.hollow rect { stroke-width: 3.4; stroke-dasharray: 6.2 4; }
+}
+
+/* Room for two columns: the words on the left, what they are about on the right, on its line. */
+@container (min-width: 900px) {
+  /* --col is the narrower of the two columns, once its share of the lines and the gaps is taken off. The largest words stop growing where they fill it. */
+  .lp-page { --pad: 64px; --col: calc((100cqi - 382px) / 2); }
+  .lp-name { padding-top: 36px; font-size: calc(23 * var(--u)); }
+  .lp-name i { width: 24px; height: 24px; border-width: 6px; }
+  .lp-hero { padding-top: 44px; }
+  .lp h1 { font-size: min(12.2cqi, 172px); }
+  .lp h2 { font-size: min(calc(92 * var(--u)), var(--col) / 3.05); }
+  .lp .lp-lede { max-width: 21em; margin-top: 30px; font-size: calc(25 * var(--u)); }
+  .lp-act { margin-top: 32px; }
+  .lp .lp-go { min-height: 68px; padding: 8px 38px; border-radius: 34px; font-size: min(calc(22 * var(--u)), var(--col) * 0.105); }
+  .lp .lp-note { font-size: calc(18 * var(--u)); }
+
+  .lp-stop { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 56px; align-items: end; padding: 150px 64px 0 var(--in, 64px); }
+  .lp-say p { max-width: 20.5em; margin-top: 20px; font-size: calc(22 * var(--u)); }
+  .lp-scene { margin-top: 0; }
+  .lp-num, .lp-num.old > div { gap: 18px; }
+  .lp-num b { font-size: min(calc(230 * var(--u)), var(--col) * 0.82); }
+  .lp-num span { font-size: min(calc(40 * var(--u)), var(--col) * 0.144); }
+  .lp-num small { margin-top: 6px; font-size: min(calc(23 * var(--u)), var(--col) * 0.083); }
+  .lp-tag { margin-bottom: 26px; font-size: calc(22 * var(--u)); }
+  .lp-tag svg { width: calc(30 * var(--u)); height: calc(30 * var(--u)); }
+  .lp-rail { grid-column: 1 / -1; height: calc(66px + 54 * var(--u)); margin-top: 44px; font-size: min(calc(22 * var(--u)), var(--col) * 0.107); }
+  .lp-rail i { top: 22px; }
+  .lp-rail .a { left: calc(50% + 28px + 26px); }
+  .lp-rail .b { right: 26px; }
+  .lp-rail span { top: 62px; }
+  .lp-rail :is(span.a, span.b) { width: min(240px, 25% - 22px); }
+  .lp-rail span.a { left: calc(50% + 28px); }
+
+  .lp-stop.lp-first { display: block; width: calc(50% - 40px); margin-left: auto; padding-left: 0; }
+  .lp-first .lp-rail .a { left: 26px; }
+  .lp-first .lp-rail span { width: min(240px, 50% - 8px); }
+  .lp-first .lp-rail span.a { left: 0; }
+  .lp-first .lp-say { margin-top: 18px; }
+
+  .lp-frame { max-width: none; height: 360px; margin: 0; padding-bottom: 60px; font-size: calc(20 * var(--u)); }
+  :is([data-line='YL'], [data-line='SV'], .lp-end) .lp-say { padding-bottom: 64px; }
+
+  [data-line='SV'] .lp-say { grid-column: 1 / -1; }
+  .lp .lp-plan { grid-column: 2; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 40px; margin: 0; padding: 46px 0 0; }
+  .lp-plan i { left: 26px; top: -46px; }
+  .lp h3 { font-size: calc(34 * var(--u)); }
+  .lp-plan p { margin-top: 10px; font-size: calc(20 * var(--u)); }
+
+  /* The line comes in at half the height of the button, as low as the other lines run below their words. */
+  .lp-do, form.lp-do { margin: 0 0 -34px; }
+  form.lp-do .lp-go { margin-left: 0; }
+  .lp-end .lp-say p { max-width: 17em; }
+  .lp-more { grid-column: 2; margin: 48px 0 0; }
+  .lp .input { max-width: 380px; }
+  .lp-foot { padding-top: 130px; padding-bottom: 56px; font-size: calc(17 * var(--u)); }
+
+  .lp-lines .ring { stroke-width: 9; }
+  .lp-lines .train rect { stroke-width: 4.8; }
+  .lp-lines .train path { stroke-width: 4.3; }
+  .lp-lines .train.hollow rect { stroke-width: 4.8; stroke-dasharray: 8.7 5.6; }
+}

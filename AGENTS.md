@@ -47,7 +47,7 @@ The published app reads two Worker secrets, which live only in Cloudflare and ar
 
 Never write either into a file in the repository, a command line, a log or a chat. Keep request logging (`observability`) off.
 
-A setup code works once. To add another passkey, set `SETUP_CODE` to a new value, then choose “Use a setup code” on the sign-in page. It only adds: old passkeys and other devices' sign-ins cannot be removed yet.
+A setup code works once. To add another passkey, set `SETUP_CODE` to a new value, then choose “Use a setup code” at the end of the landing page. It only adds: old passkeys and other devices' sign-ins cannot be removed yet.
 
 ## Rules
 
@@ -68,6 +68,8 @@ A setup code works once. To add another passkey, set `SETUP_CODE` to a new value
 - `src/buses.ts`, `src/bus-names.ts`: what each saved bus stop shows, the stop list for search and its tidied names.
 - `page/`, `public/`: the page. It holds no data.
 - `public/line.js` with `public/line.css`: the route line, the app's one custom drawing. It takes data and knows nothing of the page, so other pages can draw with it. Every bend is 45 degrees.
+- `public/landing.js` with `public/landing.css`: the page for anyone not signed in, with its map behind the words. Its times are samples and it asks the server for nothing. The empty frame under “No ads” is the one drawing with square corners instead of 45-degree bends. `public/app.js` shows it and runs its buttons.
+- `public/atkinson-next.woff2`: the landing page's typeface, Atkinson Hyperlegible Next, cut down to the characters it needs. Its license lies beside it. The app's own screens use the phone's typeface.
 - `public/words.js`, `public/trains.js`: what a route says, also to a screen reader, and how its minutes fall between reads. `public/screens.js`, `public/add.js` and `public/app.js` put them on the page.
 - Station search is Basecoat's combobox. `scripts/build.mjs` copies it into `public/vendor/`.
 - A new file in `public/` that the page needs also goes in the list in `public/sw.js`, or the page does not open without a signal.

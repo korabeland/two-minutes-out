@@ -1,4 +1,5 @@
 import { addSheet } from './add.js';
+import './landing.js';
 import { across, draw } from './line.js';
 import { age, delayAfter } from './refresh.js';
 import { fillArt, routeBlock, routeScreen } from './screens.js';
@@ -12,6 +13,7 @@ const MESSAGES = {
   missing_key: 'The Metro data key is not set up yet, so there are no train times.',
   rejected_key: 'Metro refused the data key, so there are no train times.',
   unavailable: 'Metro’s data is not answering. The page will try again.',
+  no_code: 'Enter the setup code first.',
   wrong_code: 'That setup code is wrong or already used.',
   passkey_refused: 'The passkey was not accepted. Try again.',
   same_station: 'Pick two different stations.',
@@ -48,6 +50,10 @@ let signedIn = false;
 // Outlasts each sign-in check: leaving the app to copy the code must not take the form away.
 let wantsCode = false;
 
+const landing = $('landing');
+/** Where the landing page answers: beside the button last pressed. */
+let answers = landing.querySelector('.lp-note');
+
 /** The outcome of something the person did, until the next read or try. */
 let told = null;
 function say(error) {
@@ -73,6 +79,13 @@ function tell() {
   $('since').textContent = since;
   $('message').classList.toggle('aloud', !cause && !since);
   $('message').classList.toggle('signal', !told && trouble === 'offline');
+  // The part last used may be hidden by now.
+  const [top, ...rest] = landing.querySelectorAll('.lp-note');
+  const place = answers.closest('[hidden]') ? top : answers;
+  for (const note of [top, ...rest]) {
+    const words = note === place && told && !landing.hidden ? cause : '';
+    if (note.textContent !== words) note.textContent = words;
+  }
 }
 
 async function api(path, method = 'GET', body) {
@@ -93,7 +106,14 @@ async function api(path, method = 'GET', body) {
   return data;
 }
 
-function showSignIn(hasPasskey) {
+/** Shows one of three: the landing page, the app, or why neither could be opened. */
+function reveal(shown) {
+  for (const id of ['landing', 'closed', 'app']) $(id).hidden = id !== shown;
+  $('inside').hidden = shown === 'landing';
+}
+
+/** Forgets all that only the person signed in may see. */
+function leave(shown) {
   signedIn = false;
   clearTimeout(timer);
   readAt = null;
@@ -107,13 +127,19 @@ function showSignIn(hasPasskey) {
   $('live-body').replaceChildren();
   screen = null;
   if ($('add').open) sheet.close();
-  $('app').hidden = true;
-  $('signin').hidden = false;
-  $('signin').querySelector('header').after($('message'));
-  $('login').hidden = !hasPasskey;
-  $('use-code').hidden = !hasPasskey || wantsCode;
-  $('setup').hidden = hasPasskey && !wantsCode;
-  paint();
+  reveal(shown);
+}
+
+function showSignIn(hasPasskey) {
+  const already = !landing.hidden;
+  leave('landing');
+  for (const button of landing.querySelectorAll('.login')) button.hidden = !hasPasskey;
+  $('to-code').hidden = hasPasskey;
+  $('set-up').hidden = hasPasskey && !wantsCode;
+  $('sign-in').hidden = !$('set-up').hidden;
+  if (already) return;
+  scrolled = 0;
+  window.scrollTo(0, 0);
 }
 
 const blocks = new Map();
@@ -204,7 +230,7 @@ function paintLive() {
 
 const EXAMPLE = { legs: [{ lines: ['RD'], stops: Array(7).fill('') }], trains: [{ id: 'example', minutes: 5 }] };
 function paint() {
-  if (!$('signin').hidden) draw($('signin-line'), across(EXAMPLE, $('signin').clientWidth));
+  if (!$('closed').hidden) draw($('closed-line'), across(EXAMPLE, $('closed').clientWidth));
   if (!signedIn || !screen) return;
   if (screen.name === 'routes') paintRoutes();
   if (screen.name === 'live') paintLive();
@@ -303,17 +329,18 @@ async function start() {
     const status = await api('auth/status');
     say();
     if (!status.signedIn) return showSignIn(status.hasPasskey);
+    const signedInHere = !landing.hidden;
     signedIn = true;
     wantsCode = false;
-    $('signin').hidden = true;
-    $('app').hidden = false;
-    go(false);
+    reveal('app');
+    go(signedInHere);
     await refresh();
   } catch (error) {
     // Opened with no signal: the name and why there is nothing more, but no way to sign in, which may not be needed.
-    if ($('signin').hidden && $('app').hidden) {
-      showSignIn(false);
-      $('setup').hidden = true;
+    if (landing.hidden && $('app').hidden) {
+      leave('closed');
+      $('closed').querySelector('header').after($('message'));
+      paint();
     }
     say(error.message);
     timer = setTimeout(start, delayAfter(++failures));
@@ -347,23 +374,42 @@ $('delete').onclick = () =>
     await refresh();
   });
 
-$('login').onclick = () =>
-  attempt(async () => {
-    const optionsJSON = await api('auth/login/options', 'POST', {});
-    const response = await startAuthentication({ optionsJSON });
-    await api('auth/login/verify', 'POST', { response });
-    await start();
-  });
+/** Tries to sign in, and answers beside the button that was pressed. */
+function attemptAt(button, work) {
+  answers = button.closest('.lp-hero, .lp-stop').querySelector('.lp-note');
+  return attempt(work);
+}
 
+for (const button of landing.querySelectorAll('.login'))
+  button.onclick = () =>
+    attemptAt(button, async () => {
+      const optionsJSON = await api('auth/login/options', 'POST', {});
+      const response = await startAuthentication({ optionsJSON });
+      await api('auth/login/verify', 'POST', { response });
+      await start();
+    });
+
+function askForCode() {
+  $('code').focus({ preventScroll: true });
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  $('setup').scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' });
+}
+$('to-code').onclick = askForCode;
 $('use-code').onclick = () => {
   wantsCode = true;
+  say();
   showSignIn(true);
+  askForCode();
 };
 
 $('setup').onsubmit = (event) => {
   event.preventDefault();
-  attempt(async () => {
-    const code = $('code').value;
+  attemptAt(event.target, async () => {
+    const code = $('code').value.trim();
+    if (!code) {
+      $('code').focus();
+      throw new Error('no_code');
+    }
     const optionsJSON = await api('auth/register/options', 'POST', { code });
     const response = await startRegistration({ optionsJSON });
     await api('auth/register/verify', 'POST', { code, response });
