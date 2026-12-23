@@ -204,8 +204,13 @@ try {
 
   await route(phone.page, /^Gym/).click();
   await sees(phone.page, 'Red to Oak Gate, 8 cars');
+  // Metro's times follow this train to the change only. Where you get off, its usual travel time is all there is.
+  await told(phone.page, (saved) => (saved.travel = { minutes: 25, offPeakFare: 2.25, peakFare: 3 }));
   await phone.page.locator('#live .train').nth(1).waitFor({ timeout: 10_000 });
   await soundInAll(phone.page, '05-live');
+  const due = (stop) => phone.page.locator('#live .strip li').filter({ hasText: stop }).locator('small').textContent();
+  assert.match(await due('Cedar Row'), /^\d+:\d\d$/, 'a time Metro gave is told as it is');
+  assert.match(await due('Basalt Point'), /^about \d+:\d\d$/, 'a time worked out from the usual ride is about');
   await phone.page.getByRole('button', { name: 'Turn around' }).click();
   await sees(phone.page, 'Gym. Green Line to Opal Terrace, 5 minutes, then 32 and 57 minutes. Basalt Point to Prairie Fields, change at Cedar Row for Red.');
   await phone.page.goBack();
@@ -383,13 +388,18 @@ try {
   await phone.page.clock.runFor(50_000);
   await shows(phone.page, /Prairie Fields to Basalt Point/);
 
-  // Deleting while WMATA's data cannot be read removes that route and keeps the other's old times.
   await add(phone.page, 'Prairie Fields', 'Nimbus Hill');
   await save(phone.page);
   await shows(phone.page, /Oak Gate, 14 minutes.* Prairie Fields to Nimbus Hill/);
+  const doomed = route(phone.page, /Prairie Fields to Nimbus Hill/);
+  await doomed.click();
+  await phone.page.locator('#live .train').first().waitFor({ timeout: 10_000 });
+  assert.match(await due('Nimbus Hill'), /^\d+:\d\d$/, 'Metro gave the time where you get off, so it is told as it is');
+  await phone.page.goBack();
+
+  // Deleting while WMATA's data cannot be read removes that route and keeps the other's old times.
   await stop();
   await serve({ SETUP_CODE: CODE });
-  const doomed = route(phone.page, /Prairie Fields to Nimbus Hill/);
   await doomed.click();
   await phone.page.getByRole('button', { name: 'Delete route' }).click();
   await doomed.waitFor({ state: 'detached', timeout: 10_000 });

@@ -230,8 +230,13 @@ export function routeScreen() {
     const end = items.length - 1 - (route.after?.length ?? 0);
     if (first) times.set(start, first.at);
     if (first && route.travel) times.set(end, first.at + route.travel.minutes * 60_000);
-    const guess = new Set(calls ? [] : [end]);
-    for (const [station, seconds] of calls ?? []) if (station >= start && station <= end) times.set(station, base + seconds * 1000);
+    // Metro's usual travel time, until the train's own times reach that far: no connecting train is known.
+    const guess = new Set([end]);
+    for (const [station, seconds] of calls ?? []) {
+      if (station < start || station > end) continue;
+      times.set(station, base + seconds * 1000);
+      guess.delete(station);
+    }
     const about = stale || notices.slow;
     items.forEach((item, i) => {
       const at = times.get(i);
