@@ -1,8 +1,12 @@
+import { addSheet } from './add.js';
+import { across, draw } from './line.js';
 import { age, delayAfter } from './refresh.js';
+import { fillArt, routeBlock, routeScreen } from './screens.js';
+import { clock, coming, LAST_KNOWN_AFTER, lead } from './trains.js';
+import { count, notices } from './words.js';
 
 const { startAuthentication, startRegistration } = window.SimpleWebAuthnBrowser;
 const $ = (id) => document.getElementById(id);
-const LINES = { RD: 'Red', OR: 'Orange', SV: 'Silver', BL: 'Blue', YL: 'Yellow', GR: 'Green' };
 const MESSAGES = {
   offline: 'No signal. Connect to the internet and this page will try again.',
   missing_key: 'The Metro data key is not set up yet, so there are no train times.',
@@ -11,22 +15,64 @@ const MESSAGES = {
   wrong_code: 'That setup code is wrong or already used.',
   passkey_refused: 'The passkey was not accepted. Try again.',
   same_station: 'Pick two different stations.',
+  no_stations: 'Pick both stations from the list.',
+  no_way: 'No way between those two stations was found.',
+  long_name: 'Use a shorter name.',
   too_many_routes: 'Delete a route before saving another.',
   cancelled: 'Sign-in was cancelled.',
 };
+/** What stopped the reads, in front of when the last one was. */
+const CAUSES = {
+  offline: 'No signal',
+  missing_key: 'The Metro data key is not set up yet',
+  rejected_key: 'Metro refused the data key',
+  unavailable: 'Metro’s data is not answering',
+};
+const explain = (error) => MESSAGES[error] ?? 'Something went wrong. Try again.';
 
 let failures = 0;
 let timer;
+/** Counts reads, so that a slow answer never replaces a newer one. */
+let reads = 0;
 let readAt = null;
+/** When the open route's times were received; its trains count their seconds from here. */
+let base = 0;
 let routes = [];
+/** What Metro last said, by route id, and for the open route in the direction asked. */
+let board = new Map();
+let live = null;
+/** Why the last read failed, or null. */
+let trouble = null;
 let stationsLoaded = false;
 let signedIn = false;
 // Outlasts each sign-in check: leaving the app to copy the code must not take the form away.
 let wantsCode = false;
 
+/** The outcome of something the person did, until the next read or try. */
+let told = null;
 function say(error) {
-  $('message').textContent = error ? (MESSAGES[error] ?? 'Something went wrong. Try again.') : '';
-  $('message').hidden = !error;
+  told = error ?? null;
+  tell();
+}
+
+/** The one notice at the top: what the person's last step led to, else why the times are old. */
+function tell() {
+  const now = Date.now();
+  const gone = readAt !== null && now - readAt > LAST_KNOWN_AFTER;
+  const last = readAt !== null && ` Last updated ${clock(readAt, true)}.`;
+  let [cause, since] = ['', ''];
+  if (told) cause = explain(told);
+  else if (trouble && (!last || !(trouble in CAUSES))) cause = explain(trouble);
+  else if (trouble && gone) {
+    cause = CAUSES[trouble];
+    since = ` for ${count(Math.floor((now - readAt) / 60_000), 'minute')}. Showing the last known times.`;
+  } else if (trouble) [cause, since] = [`${CAUSES[trouble]}.`, last];
+  else if (gone) since = `Showing the last known times.${last}`;
+  // Only the cause is announced, so a screen reader is not told each minute how long it has been.
+  if ($('cause').textContent !== cause) $('cause').textContent = cause;
+  $('since').textContent = since;
+  $('message').classList.toggle('aloud', !cause && !since);
+  $('message').classList.toggle('signal', !told && trouble === 'offline');
 }
 
 async function api(path, method = 'GET', body) {
@@ -47,123 +93,197 @@ async function api(path, method = 'GET', body) {
   return data;
 }
 
-function element(tag, text, className) {
-  const node = document.createElement(tag);
-  if (text !== undefined) node.textContent = text;
-  if (className) node.className = className;
-  return node;
-}
-
 function showSignIn(hasPasskey) {
   signedIn = false;
   clearTimeout(timer);
   readAt = null;
-  $('routes').replaceChildren();
+  routes = [];
+  board = new Map();
+  live = null;
+  trouble = null;
+  routesKnown = false;
+  blocks.clear();
+  $('route-list').replaceChildren();
+  $('live-body').replaceChildren();
+  screen = null;
+  if ($('add').open) sheet.close();
   $('app').hidden = true;
   $('signin').hidden = false;
+  $('signin').querySelector('header').after($('message'));
   $('login').hidden = !hasPasskey;
   $('use-code').hidden = !hasPasskey || wantsCode;
   $('setup').hidden = hasPasskey && !wantsCode;
+  paint();
 }
 
-const minutes = (min) => (min === 'BRD' ? 'Boarding' : min === 'ARR' ? 'Arriving' : min === null ? 'No time' : `${min} min`);
-const money = (value) => `$${value.toFixed(2)}`;
+const blocks = new Map();
+const openRoute = routeScreen();
+let screen = null;
+/** Until the saved routes are read, an empty list does not say there are none. */
+let routesKnown = false;
 
-function removeButton(id) {
-  const button = element('button', 'Delete route');
-  button.type = 'button';
-  button.onclick = () =>
-    attempt(async () => {
-      routes = (await api(`routes/${id}`, 'DELETE')).routes;
-      await refresh();
-    });
-  return button;
+/** The address names the screen, so the phone's own back gesture works. */
+function address() {
+  const [, id, back] = /^#route-(\d+)(-back)?$/.exec(location.hash) ?? [];
+  if (id) return { name: 'live', id: Number(id), turned: Boolean(back) };
+  const name = location.hash.slice(1);
+  return { name: ['rides', 'settings'].includes(name) ? name : 'routes' };
 }
 
-function routeCard(route) {
-  const card = element('article');
-  card.dataset.id = route.id;
-  card.append(element('h3', `${route.from} to ${route.to}`));
-  if (route.changes.length) card.append(element('div', `Change at ${route.changes.join(', then ')}`, 'quiet'));
-  if (route.travel)
-    card.append(
-      element(
-        'div',
-        `About ${route.travel.minutes} min. ${money(route.travel.offPeakFare)} off-peak, ${money(route.travel.peakFare)} peak.`,
-        'quiet',
-      ),
-    );
-  const list = element('ul');
-  for (const train of route.trains) {
-    const row = element('li');
-    const where = `${LINES[train.line] ?? 'Line not given'} to ${train.destination ?? 'destination not given'}`;
-    const cars = train.cars ? `, ${train.cars} cars` : '';
-    const short = train.endsBefore ? `, ends before ${train.endsBefore}` : '';
-    row.append(element('span', `${where}${cars}${short}${train.sure ? '' : ' (check the sign)'}`), element('strong', minutes(train.min)));
-    list.append(row);
+const large = () => parseFloat(getComputedStyle(document.documentElement).fontSize) / 17 > 1.2;
+
+/** A route as the screens need it at this moment. */
+function view(route, { at = readAt, since = base, turned = false, waiting = false, shown } = {}) {
+  const now = Date.now();
+  const gone = readAt !== null && now - readAt > LAST_KNOWN_AFTER;
+  const stale = trouble !== null || gone;
+  const trains = route.trains ? coming(route.trains, at, now, shown) : [];
+  return {
+    route,
+    trains,
+    turned,
+    waiting,
+    stale,
+    now,
+    base: since,
+    notices: notices(route),
+    lead: lead(trains, { stale, gone }),
+    clocks: (train) => (gone && /^\d+$/.test(train.min ?? '') ? clock(at + Number(train.min) * 60_000) : null),
+  };
+}
+
+/** A saved route with nothing read about it still shows, opens and can be deleted. */
+const unread = ({ id, name, fromName, toName }) => ({ id, name, from: fromName, to: toName, legs: [], endsLine: false, trains: null });
+
+function paintRoutes() {
+  const shape = large();
+  const width = $('route-list').clientWidth;
+  for (const [id, block] of blocks) if (block.large !== shape || !routes.some((route) => route.id === id)) blocks.delete(id);
+  const nodes = routes.map((saved) => {
+    let block = blocks.get(saved.id);
+    if (!block) blocks.set(saved.id, (block = { ...routeBlock(shape), large: shape }));
+    return block.node;
+  });
+  const list = $('route-list');
+  if (nodes.length !== list.children.length || nodes.some((node, i) => list.children[i] !== node)) list.replaceChildren(...nodes);
+  for (const saved of routes) {
+    const block = blocks.get(saved.id);
+    const now = view(board.get(saved.id) ?? unread(saved), { shown: block.trains });
+    block.trains = now.trains;
+    block.show(now, width);
   }
-  if (!route.trains.length) list.append(element('li', 'No trains listed right now.'));
-  card.append(list);
-  if (!route.delays) card.append(element('div', 'Delays and alerts could not be read.', 'notice'));
-  if (!route.outages) card.append(element('div', 'Elevator outages could not be read.', 'notice'));
-  for (const delay of route.delays ?? [])
-    card.append(element('div', `Delay or alert (${delay.lines.map((l) => LINES[l] ?? l).join(', ')}): ${delay.description}`, 'notice'));
-  for (const outage of route.outages ?? [])
-    card.append(element('div', `Elevator out at ${outage.station}: ${outage.location}`, 'notice'));
-  card.append(removeButton(route.id));
-  return card;
+  $('empty').hidden = routes.length > 0 || !routesKnown;
+  $('add-open').hidden = !routes.length || !stationsLoaded;
+  $('add-first').hidden = !stationsLoaded;
+  if (!$('empty').hidden) fillArt($('empty').querySelector('.art'), width || $('empty').clientWidth);
 }
 
-// Saved routes stay listed, and can be deleted, when Metro's data cannot be read.
-function savedCard(route) {
-  const card = element('article');
-  card.dataset.id = route.id;
-  card.append(element('h3', `Saved route ${route.fromName} to ${route.toName}`), removeButton(route.id));
-  return card;
+/** What is known of the open route before its own answer comes. */
+function known({ id, turned }) {
+  if (live?.id === id && live.turned === turned) return { route: live };
+  const route = board.get(id) ?? unread(routes.find((saved) => saved.id === id));
+  if (!turned) return { route };
+  const legs = route.legs.map((leg) => ({ ...leg, stops: [...leg.stops].reverse() })).reverse();
+  return {
+    waiting: !trouble,
+    route: { ...route, from: route.to, to: route.from, legs, changes: [...(route.changes ?? [])].reverse(), trains: null, delays: null, outages: null, travel: null, endsLine: false },
+  };
 }
 
-// Without a new read, cards keep their old times but still match what is saved.
-function showSaved() {
-  const shown = new Map([...$('routes').querySelectorAll('article')].map((card) => [Number(card.dataset.id), card]));
-  $('routes').replaceChildren(...routes.map((route) => shown.get(route.id) ?? savedCard(route)));
+function paintLive() {
+  const { route, waiting } = known(screen);
+  const body = $('live-body');
+  if (!openRoute.node.isConnected) body.replaceChildren(openRoute.node);
+  const trips = route.trips ?? [];
+  const now = view({ ...route, trains: route.trains?.map((train, i) => ({ ...train, trip: trips[i] })) ?? null }, { turned: screen.turned, waiting, shown: openRoute.trains });
+  openRoute.trains = now.trains;
+  $('live').querySelector('h1').textContent = route.name ?? route.to;
+  openRoute.show(now);
 }
+
+const EXAMPLE = { legs: [{ lines: ['RD'], stops: Array(7).fill('') }], trains: [{ id: 'example', minutes: 5 }] };
+function paint() {
+  if (!$('signin').hidden) draw($('signin-line'), across(EXAMPLE, $('signin').clientWidth));
+  if (!signedIn || !screen) return;
+  if (screen.name === 'routes') paintRoutes();
+  if (screen.name === 'live') paintLive();
+  if (screen.name === 'rides') fillArt($('rides').querySelector('.art'), $('rides').clientWidth);
+  tell();
+  showAge();
+}
+
+let scrolled = 0;
+/** Shows the screen the address names. `moved` says the person went there, so it starts at its top. */
+function go(moved = true) {
+  if (!signedIn) return;
+  let next = address();
+  if (next.name === 'live' && !routes.some(({ id }) => id === next.id)) {
+    // Before the first read the route may still turn out to exist.
+    if (routesKnown) history.replaceState(null, '', '#routes');
+    next = { name: 'routes' };
+  }
+  if (screen?.name === 'routes') scrolled = window.scrollY;
+  screen = next;
+  for (const section of $('app').querySelectorAll('.screen')) section.hidden = section.id !== next.name;
+  const section = $(next.name);
+  section.querySelector('header').after($('message'));
+  for (const tab of $('tabs').children) {
+    if (tab.hash === (next.name === 'rides' ? '#rides' : '#routes')) tab.setAttribute('aria-current', 'page');
+    else tab.removeAttribute('aria-current');
+  }
+  say();
+  paint();
+  if (!moved) return;
+  window.scrollTo(0, next.name === 'routes' ? scrolled : 0);
+  section.querySelector('h1').focus({ preventScroll: true });
+}
+
+/** The open route has its own times, which the last read may not hold. */
+const needsRead = () => screen?.name === 'live' && !(live?.id === screen.id && live.turned === screen.turned);
 
 function showAge() {
-  $('age').textContent = readAt === null ? '' : `Updated ${age(Math.floor((Date.now() - readAt) / 1000))} ago`;
+  const now = Date.now();
+  const words = readAt === null ? '' : `Updated ${age(Math.floor((now - readAt) / 1000))} ago`;
+  // Once the times are old, the notice above says since when.
+  $('age').textContent = trouble || !routes.length || now - readAt > LAST_KNOWN_AFTER ? '' : words;
+  openRoute.age.textContent = words;
 }
 
 async function loadStations() {
-  const { stations } = await api('stations');
-  for (const select of [$('from'), $('to')]) {
-    const choose = new Option('Choose a station', '');
-    select.replaceChildren(choose, ...stations.map((s) => new Option(s.name, s.code)));
-  }
+  sheet.fill((await api('stations')).stations);
   stationsLoaded = true;
-  $('add').hidden = false;
 }
 
 async function refresh() {
   clearTimeout(timer);
   if (!signedIn || document.visibilityState !== 'visible') return;
+  const mine = ++reads;
+  const stands = () => signedIn && mine === reads;
   try {
-    routes = (await api('routes')).routes;
+    const saved = await api('routes');
+    if (!stands()) return;
+    routes = saved.routes;
+    const first = !routesKnown;
+    routesKnown = true;
+    if (first || (screen.name === 'live' && !routes.some(({ id }) => id === screen.id))) go(false);
     if (!stationsLoaded) await loadStations();
-    const board = await api('board');
+    const { name, id, turned } = screen;
+    const answer = await api(name === 'live' ? `board?live=${id}${turned ? '&turned' : ''}` : 'board');
     // A page signed out while this was in flight must not repaint or reschedule.
-    if (!signedIn) return;
-    readAt = Date.now() - board.ageSeconds * 1000;
-    $('routes').replaceChildren(
-      ...(board.routes.length ? board.routes.map(routeCard) : [element('p', 'No saved routes yet.')]),
-    );
+    if (!stands()) return;
+    base = Date.now();
+    readAt = base - answer.ageSeconds * 1000;
+    board = new Map(answer.routes.map((route) => [route.id, route]));
+    live = answer.live;
+    trouble = null;
+    told = null;
     failures = 0;
-    say();
   } catch (error) {
-    if (!signedIn) return;
+    if (!stands()) return;
     failures++;
-    say(error.message);
-    showSaved();
+    trouble = error.message;
   }
-  showAge();
+  paint();
   if (document.visibilityState === 'visible') {
     clearTimeout(timer);
     timer = setTimeout(refresh, delayAfter(failures));
@@ -191,12 +311,45 @@ async function start() {
     wantsCode = false;
     $('signin').hidden = true;
     $('app').hidden = false;
+    go(false);
     await refresh();
   } catch (error) {
+    // Opened with no signal: the name and why there is nothing more, but no way to sign in, which may not be needed.
+    if ($('signin').hidden && $('app').hidden) {
+      showSignIn(false);
+      $('setup').hidden = true;
+    }
     say(error.message);
     timer = setTimeout(start, delayAfter(++failures));
   }
 }
+
+const sheet = addSheet({
+  api,
+  explain,
+  save: async (route) => {
+    routes = (await api('routes', 'POST', route)).routes;
+    paint();
+    refresh();
+  },
+  // The page shows and reads out the route just saved; its times follow.
+  saved: ({ from, to }) => blocks.get(routes.find((route) => route.from === from && route.to === to)?.id)?.node.querySelector('a').focus(),
+});
+$('add-open').onclick = $('add-first').onclick = () => sheet.open();
+
+$('turn').onclick = () => {
+  history.replaceState(null, '', `#route-${screen.id}${screen.turned ? '' : '-back'}`);
+  go(false);
+  refresh();
+};
+
+$('delete').onclick = () =>
+  attempt(async () => {
+    routes = (await api(`routes/${screen.id}`, 'DELETE')).routes;
+    history.replaceState(null, '', '#routes');
+    go();
+    await refresh();
+  });
 
 $('login').onclick = () =>
   attempt(async () => {
@@ -223,27 +376,39 @@ $('setup').onsubmit = (event) => {
   });
 };
 
-$('add').onsubmit = (event) => {
-  event.preventDefault();
-  attempt(async () => {
-    routes = (await api('routes', 'POST', { from: $('from').value, to: $('to').value })).routes;
-    $('add').reset();
-    await refresh();
-  });
-};
-
 $('logout').onclick = () =>
   attempt(async () => {
     await api('auth/logout', 'POST', {});
+    history.replaceState(null, '', '#routes');
     showSignIn(true);
   });
 
+window.addEventListener('hashchange', () => {
+  go();
+  if (needsRead()) refresh();
+});
 document.addEventListener('visibilitychange', () => {
   clearTimeout(timer);
   if (document.visibilityState === 'visible') signedIn ? refresh() : start();
 });
 window.addEventListener('online', () => (signedIn ? refresh() : start()));
-window.addEventListener('offline', () => say('offline'));
+window.addEventListener('offline', () => {
+  if (!signedIn) return say('offline');
+  trouble = 'offline';
+  paint();
+});
+// The size of the text decides between the two layouts, and can change while the page is open.
+new ResizeObserver(() => {
+  document.documentElement.classList.toggle('large', large());
+  paint();
+}).observe($('ruler'));
+window.addEventListener('resize', paint);
+const dark = matchMedia('(prefers-color-scheme: dark)');
+const theme = () => document.documentElement.classList.toggle('dark', dark.matches);
+dark.addEventListener('change', theme);
+theme();
 setInterval(showAge, 1000);
+// Between reads the trains move on and the minutes fall.
+setInterval(paint, 10_000);
 navigator.serviceWorker?.register('/sw.js');
 start();

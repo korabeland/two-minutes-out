@@ -13,7 +13,7 @@ Needs Node 24 and, for the browser journey, Google Chrome.
 | Run locally on made-up test data | `npx wrangler dev test/recorded-worker.ts --var WMATA_API_KEY:any --var SETUP_CODE:LOCAL` |
 | Publish | `npm run publish:app` |
 
-There is no separate build step. Before it runs or publishes, Wrangler runs `scripts/build.mjs`, which writes the passkey library, `index.html` and the manifest into `public/`. Edit the sources in `page/`.
+There is no separate build step. Before it runs or publishes, Wrangler runs `scripts/build.mjs`, which writes the libraries the page uses, `index.html` and the manifest into `public/`. Edit the sources in `page/`.
 
 The app's displayed name is only in `app-name.json`. The WMATA wording and the word "Metro" for the rail system are not the app's name.
 
@@ -45,6 +45,10 @@ A setup code works once. To add another passkey, set `SETUP_CODE` to a new value
 ## Layout
 
 - `src/store.ts`: the one Durable Object, with sign-in, sessions, saved routes and the kept station and travel answers.
-- `src/board.ts`, `src/routes.ts`: what each saved route shows.
+- `src/board.ts`, `src/routes.ts`: what each saved route shows. `src/live.ts`: where the trains of the open route are.
 - `page/`, `public/`: the page. It holds no data.
-- `test/fixtures/`: made-up replies in the formats of WMATA's feeds, used by every test.
+- `public/line.js` with `public/line.css`: the route line, the app's one custom drawing. It takes data and knows nothing of the page, so other pages can draw with it. Every bend is 45 degrees.
+- `public/words.js`, `public/trains.js`: what a route says, also to a screen reader, and how its minutes fall between reads. `public/screens.js`, `public/add.js` and `public/app.js` put them on the page.
+- Station search is Basecoat's combobox. `scripts/build.mjs` copies it into `public/vendor/`.
+- A new file in `public/` that the page needs also goes in the list in `public/sw.js`, or the page does not open without a signal.
+- `test/fixtures/`: made-up replies in the formats of WMATA's feeds, used by every test. `test/trips.ts` makes up the train positions.
