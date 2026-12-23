@@ -95,7 +95,8 @@ h2 { margin: calc(26 * var(--px)) 0 calc(4 * var(--px)); font-size: calc(20 * va
 .bars i { width: calc(5 * var(--px)); height: 1.05em; border-radius: 2px; }
 .bars .edged { box-shadow: 0 0 0 1.25px var(--line-YL-edge); }
 .from { width: fit-content; max-width: calc(100% - 2 * var(--gap)); margin-left: var(--from-x); padding-top: 3px; font-size: calc(16 * var(--px)); font-weight: 650; text-wrap: balance; }
-.map { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 14px; min-height: var(--map-height); padding: var(--lead-y) var(--gap) 0; }
+/* The number's column stops at the row's own width: a wider number would push the words beside it off a narrow screen. */
+.map { position: relative; display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); column-gap: 14px; min-height: var(--map-height); padding: var(--lead-y) var(--gap) 0; }
 .map > svg, .strip > svg { position: absolute; left: 0; top: 0; }
 .to { position: absolute; right: var(--gap); top: var(--to-y); translate: 0 -100%; font-size: calc(16 * var(--px)); font-weight: 650; white-space: nowrap; }
 .below { grid-area: 1 / 2; justify-self: end; width: fit-content; margin-top: calc(var(--below-y) - var(--lead-y)); text-align: right; text-wrap: balance; }
