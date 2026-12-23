@@ -37,12 +37,16 @@ const HORIZON = 90 * 60;
 const WAIT = 3_000;
 /** WMATA allows 10 requests a second, and a first look can need a timetable for every saved stop. */
 const SPACING = 110;
+/** The trains share that allowance, so a timetable refused once is asked again when its second has passed. */
+const AGAIN = 1_000;
 const SHOWN = 6;
 /**
  * The free plan allows a request 50 outside reads. A board asks WMATA for up to 25 for the trains, the stop list
- * and the live feed, so it reads at most this many timetables; the next look reads the rest.
+ * and the live feed, so it asks for a timetable at most this many times; the next look reads the rest.
  */
 const TIMETABLES_PER_BOARD = 20;
+/** A corner's screen reads only the stop list and the live feed beside its timetables. */
+const TIMETABLES_PER_CORNER = 48;
 /** Before this Eastern hour, buses of the previous day's timetable are still running. */
 const NIGHT_ENDS = 4;
 
@@ -237,10 +241,17 @@ export class Buses {
     if (!entry || now - entry.at >= FEED_FOR) {
       if (budget.left <= 0) return Promise.resolve(null);
       budget.left--;
+      const ask = () => this.paced(() => this.wmata().busSchedule(stop, date));
       const read: Entry = {
         at: now,
         stored: false,
-        value: this.paced(() => this.wmata().busSchedule(stop, date))
+        value: ask()
+          .catch(async (error) => {
+            if (budget.left <= 0) throw error;
+            budget.left--;
+            await new Promise((done) => setTimeout(done, AGAIN));
+            return ask();
+          })
           .then((rows) => {
             read.at = Infinity;
             return new Timetable(rows);
@@ -276,7 +287,7 @@ export class Buses {
     now: number,
     saved: boolean,
     wait: number,
-    budget: Budget = { left: Infinity },
+    budget: Budget,
   ): Promise<Timetable | null> {
     const days = serviceDays(now);
     const read = await within(Promise.all(days.map((date) => this.timetable(stop, date, now, saved, budget))), wait);
@@ -341,8 +352,11 @@ export class Buses {
     return this.last ? Math.max(0, Math.round(Date.now() / 1000 - this.last.time)) : null;
   }
 
-  /** The bus part of an answer. It never throws: whatever cannot be read is said here. */
-  async board(saved: SavedStop[], now: number) {
+  /**
+   * The bus part of an answer. It never throws: whatever cannot be read is said here. No timetable is asked for
+   * before `trains` settles, so timetables cannot make WMATA refuse a train read.
+   */
+  async board(saved: SavedStop[], now: number, trains: Promise<unknown>) {
     const bare = (stop: SavedStop) => ({
       ...stop,
       corner: null as string | null,
@@ -359,6 +373,7 @@ export class Buses {
         WAIT,
       );
       const budget = { left: TIMETABLES_PER_BOARD };
+      this.queue = Promise.allSettled([this.queue, trains]);
       const [failed, known, timetables] = await Promise.all([
         within(
           this.live(now).then((error) => ({ error })),
@@ -395,9 +410,10 @@ export class Buses {
   /** The sides of a corner, for choosing one while adding a stop. */
   async sides(ids: string[], savedIds: string[], now: number) {
     const list = await this.stops(now);
+    const budget = { left: TIMETABLES_PER_CORNER };
     const [, timetables] = await Promise.all([
       within(this.live(now), WAIT),
-      Promise.all(ids.map((id) => this.day(id, now, savedIds.includes(id), 3 * WAIT))),
+      Promise.all(ids.map((id) => this.day(id, now, savedIds.includes(id), 3 * WAIT, budget))),
     ]);
     const heard = this.heard(ids);
     return ids.map((id, i) => {

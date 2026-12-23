@@ -190,8 +190,9 @@ export class Store extends DurableObject<Env> {
 
   /** Trains and buses. Buses are read beside the trains and can fail only for themselves. */
   private async answer(now: number) {
-    const buses = this.buses.board(this.stops(), now);
-    const trains = await this.board.board(this.routes(), now);
+    const rail = this.board.board(this.routes(), now);
+    const buses = this.buses.board(this.stops(), now, rail);
+    const trains = await rail;
     const read = Date.now();
     const bus = await buses;
     // The trains kept ageing while the buses were awaited.

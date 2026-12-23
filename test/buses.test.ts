@@ -25,11 +25,18 @@ let arrivals: Arrival[];
 let broken: string[];
 let delisted: string[];
 let asked: URL[];
+/** Refused once each, as WMATA refuses a request over its 10 a second. */
+let refused: string[];
 const reads = (path: string) => asked.filter((url) => url.pathname === path).length;
 
 async function wmata(url: string, init?: RequestInit) {
   const address = new URL(url);
   asked.push(address);
+  const once = refused.indexOf(address.pathname);
+  if (once >= 0) {
+    refused.splice(once, 1);
+    return new Response('over the rate limit', { status: 429 });
+  }
   if (broken.includes(address.pathname)) return new Response('down', { status: 500 });
   if (address.pathname === FEED) return new Response(busFeed(Math.floor(Date.now() / 1000), arrivals));
   const response = await madeUpWmata(url, init);
@@ -62,6 +69,7 @@ beforeEach(async () => {
   broken = [];
   delisted = [];
   asked = [];
+  refused = [];
   vi.useFakeTimers({ toFake: ['Date'] });
   at(NOON);
   vi.stubGlobal('fetch', wmata);
@@ -299,6 +307,29 @@ describe('reading WMATA', () => {
     const { stops } = await buses();
     expect(reads(SCHEDULE)).toBe(40);
     expect(stops.every((s: any) => s.timetable)).toBe(true);
+  });
+
+  it('asks again for a timetable refused as one request too many, so the first answer has its destinations', async () => {
+    await save('9000001', ['D50']);
+    arrivals = [{ stop: '9000001', route: 'D50', direction: 1, start: '11:40:00', at: SECOND + 300 }];
+    await runInDurableObject(store(), (_, state) => state.storage.sql.exec("DELETE FROM kept WHERE key LIKE 'bus-times:%'"));
+    await abortAllDurableObjects();
+    refused = [SCHEDULE];
+    const first = await buses();
+    expect(first.stops[0].arrivals[0].destination).toBeTruthy();
+  });
+
+  it('asks for no timetable until the trains have been read, so buses cannot use up the trains’ allowance', async () => {
+    await call('routes', 'POST', { from: 'A01', to: 'B35' });
+    await save('9000001', ['D50']);
+    await runInDurableObject(store(), (_, state) => state.storage.sql.exec('DELETE FROM kept'));
+    await abortAllDurableObjects();
+    asked = [];
+    await buses();
+    const paths = asked.map((url) => url.pathname);
+    const lastTrainRead = paths.map((path) => /bus/i.test(path)).lastIndexOf(false);
+    expect(reads(SCHEDULE)).toBe(1);
+    expect(paths.indexOf(SCHEDULE)).toBeGreaterThan(lastTrainRead);
   });
 
   it('reads nothing about buses for a route’s own screen', async () => {
