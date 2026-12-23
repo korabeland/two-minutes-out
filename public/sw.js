@@ -1,6 +1,6 @@
 // Keeps the empty page openable with no signal, so it can say so. Data under /api is never stored.
 const CACHE = 'shell-v1';
-const SHELL = ['/', '/style.css', '/app.js', '/refresh.js', '/vendor/simplewebauthn.js', '/manifest.webmanifest', '/icon-180.png'];
+const SHELL = ['/', '/style.css', '/app.js', '/refresh.js', '/rides.js', '/vendor/simplewebauthn.js', '/manifest.webmanifest', '/icon-180.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)));
