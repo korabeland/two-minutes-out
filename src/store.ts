@@ -24,8 +24,11 @@ export interface Env {
 
 const DAY = 24 * 60 * 60 * 1000;
 export const SESSION_LIFE = 90 * DAY;
-/** A session used within this much of its last renewal is left alone, to spare writes. */
-const RENEW_AFTER = DAY;
+/**
+ * A session used within this much of its last renewal is left alone, to spare writes. The list of devices
+ * tells from the renewal when each was last used, so it is right to within this.
+ */
+const RENEW_AFTER = 60 * 60 * 1000;
 const CHALLENGE_LIFE = 5 * 60 * 1000;
 const MAX_CHALLENGES = 50;
 const MAX_ROUTES = 20;
@@ -44,6 +47,20 @@ const hash = async (value: string) =>
   [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)))]
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
+
+/** What a browser says it runs on. Only this is kept: no address, no version. */
+const deviceOf = (request: Request): string => {
+  const agent = request.headers.get('user-agent') ?? '';
+  // An iPad's browser calls itself a Mac unless told otherwise.
+  const known: [RegExp, string][] = [
+    [/iPhone/, 'iPhone'],
+    [/iPad/, 'iPad'],
+    [/Android/, 'Android device'],
+    [/Windows/, 'Windows PC'],
+    [/Macintosh/, 'Mac or iPad'],
+  ];
+  return known.find(([pattern]) => pattern.test(agent))?.[1] ?? 'Other device';
+};
 
 const cookieHeader = (value: string, life: number) =>
   `${COOKIE}=${value}; Path=/; Max-Age=${Math.floor(life / 1000)}; HttpOnly; Secure; SameSite=Lax`;
@@ -90,10 +107,17 @@ export class Store extends DurableObject<Env> {
         from_name TEXT NOT NULL, to_name TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS stops (stop TEXT PRIMARY KEY, buses TEXT NOT NULL, name TEXT NOT NULL,
         after_route INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS passkey_uses (passkey TEXT PRIMARY KEY, device TEXT NOT NULL, at INTEGER NOT NULL);
     `);
-    // Routes saved before they could be named are in a table without the column.
-    if (!this.sql.exec("SELECT 1 FROM pragma_table_info('routes') WHERE name = 'name'").toArray().length)
-      this.sql.exec('ALTER TABLE routes ADD COLUMN name TEXT');
+    // Tables made by earlier versions lack these. A version gone back to must still be able to write to them, so
+    // each may be empty, and `passkeys`, which earlier versions fill without naming its columns, never grows.
+    for (const [table, column] of [
+      ['routes', 'name'],
+      ['sessions', 'passkey'],
+      ['sessions', 'device'],
+    ] as const)
+      if (!this.sql.exec('SELECT 1 FROM pragma_table_info(?) WHERE name = ?', table, column).toArray().length)
+        this.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT`);
   }
 
   override async fetch(request: Request): Promise<Response> {
@@ -123,23 +147,30 @@ export class Store extends DurableObject<Env> {
       case 'POST /api/auth/register/options':
         return this.registerOptions(url, body, now);
       case 'POST /api/auth/register/verify':
-        return this.registerVerify(url, body, now);
+        return this.registerVerify(url, body, deviceOf(request), now);
       case 'POST /api/auth/login/options':
         return this.loginOptions(url, now);
       case 'POST /api/auth/login/verify':
-        return this.loginVerify(url, body, now);
+        return this.loginVerify(url, body, deviceOf(request), now);
     }
 
     if (!session) return fail('signed_out', 401);
-    const response = await this.signedIn(action, url, body, request, now);
+    const response = await this.signedIn(action, url, body, session.id, now);
     if (session.cookie && !response.headers.has('set-cookie')) response.headers.append('set-cookie', session.cookie);
     return response;
   }
 
-  private async signedIn(action: string, url: URL, body: any, request: Request, now: number): Promise<Response> {
+  private async signedIn(action: string, url: URL, body: any, session: string, now: number): Promise<Response> {
     if (action === 'POST /api/auth/logout') {
-      this.sql.exec('DELETE FROM sessions WHERE hash = ?', await hash(sessionToken(request)!));
+      this.sql.exec('DELETE FROM sessions WHERE hash = ?', session);
       return json({ ok: true }, 200, { 'set-cookie': cookieHeader('', 0) });
+    }
+    if (action === 'GET /api/auth/devices') return json(this.access(session, now));
+    const end = /^DELETE \/api\/auth\/(devices|passkeys)\/([\w-]+)$/.exec(action);
+    if (end) {
+      if (end[1] === 'devices') this.sql.exec('DELETE FROM sessions WHERE hash = ?', end[2]);
+      else this.removePasskey(end[2]!, session);
+      return json(this.access(session, now));
     }
     if (action === 'GET /api/routes') return json({ routes: this.routes() });
     const remove = /^DELETE \/api\/routes\/(\d+)$/.exec(action);
@@ -270,22 +301,66 @@ export class Store extends DurableObject<Env> {
     return json({ routes: this.routes() });
   }
 
+  /**
+   * The devices that are signed in and the passkeys that can sign in. A session goes by the hash it is stored
+   * under, which cannot be turned back into its cookie.
+   */
+  private access(session: string, now: number) {
+    const devices = this.sql
+      .exec<{ id: string; device: string | null; passkey: string | null; expires: number }>(
+        'SELECT hash AS id, device, passkey, expires FROM sessions WHERE expires > ? ORDER BY hash = ? DESC, expires DESC',
+        now,
+        session,
+      )
+      .toArray()
+      .map(({ expires, ...rest }) => ({ ...rest, used: expires - SESSION_LIFE, current: rest.id === session }));
+    const passkeys = this.sql
+      .exec<{ id: string; device: string | null; at: number | null }>(
+        'SELECT id, device, at FROM passkeys LEFT JOIN passkey_uses ON passkey = id ORDER BY at DESC, passkeys.rowid',
+      )
+      .toArray();
+    return { devices, passkeys };
+  }
+
+  /**
+   * Removes a passkey and ends every sign-in made with it, except the one asking. A sign-in from before the
+   * passkey was recorded may be the lost device's, so it ends too.
+   */
+  private removePasskey(passkey: string, session: string) {
+    if (!this.sql.exec('DELETE FROM passkeys WHERE id = ? RETURNING 1', passkey).toArray().length) return;
+    this.sql.exec('DELETE FROM passkey_uses WHERE passkey = ?', passkey);
+    this.sql.exec('DELETE FROM sessions WHERE hash <> ? AND (passkey = ? OR passkey IS NULL)', session, passkey);
+  }
+
   /** The signed-in session of this request, with a fresh cookie when its life was just extended. */
-  private async session(request: Request, now: number): Promise<{ cookie?: string } | null> {
+  private async session(request: Request, now: number): Promise<{ id: string; cookie?: string } | null> {
     const token = sessionToken(request);
     if (!token) return null;
     const id = await hash(token);
-    const row = this.sql.exec<{ expires: number }>('SELECT expires FROM sessions WHERE hash = ?', id).toArray()[0];
+    const row = this.sql
+      .exec<{ expires: number; device: string | null }>('SELECT expires, device FROM sessions WHERE hash = ?', id)
+      .toArray()[0];
     if (!row || row.expires <= now) return null;
-    if (row.expires - now > SESSION_LIFE - RENEW_AFTER) return {};
-    this.sql.exec('UPDATE sessions SET expires = ? WHERE hash = ?', now + SESSION_LIFE, id);
-    return { cookie: cookieHeader(token, SESSION_LIFE) };
+    // A sign-in from before devices were recorded gets its name at its next use.
+    if (row.device && row.expires - now > SESSION_LIFE - RENEW_AFTER) return { id };
+    this.sql.exec('UPDATE sessions SET expires = ?, device = ? WHERE hash = ?', now + SESSION_LIFE, deviceOf(request), id);
+    return { id, cookie: cookieHeader(token, SESSION_LIFE) };
   }
 
-  private async startSession(now: number): Promise<Response> {
+  private async startSession(passkey: string, device: string, now: number): Promise<Response> {
     const token = [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, '0')).join('');
+    const id = await hash(token);
     this.sql.exec('DELETE FROM sessions WHERE expires <= ?', now);
-    this.sql.exec('INSERT INTO sessions (hash, expires) VALUES (?, ?)', await hash(token), now + SESSION_LIFE);
+    // Checking a passkey yields, and it may have been removed meanwhile: its sign-in must not outlive it.
+    const started = this.sql.exec(
+      'INSERT INTO sessions (hash, expires, passkey, device) SELECT ?, ?, id, ? FROM passkeys WHERE id = ? RETURNING 1',
+      id,
+      now + SESSION_LIFE,
+      device,
+      passkey,
+    );
+    if (!started.toArray().length) return fail('unknown_passkey', 400);
+    this.sql.exec('INSERT OR REPLACE INTO passkey_uses (passkey, device, at) VALUES (?, ?, ?)', passkey, device, now);
     return json({ ok: true }, 200, { 'set-cookie': cookieHeader(token, SESSION_LIFE) });
   }
 
@@ -331,7 +406,7 @@ export class Store extends DurableObject<Env> {
     return json(options);
   }
 
-  private async registerVerify(url: URL, body: any, now: number): Promise<Response> {
+  private async registerVerify(url: URL, body: any, device: string, now: number): Promise<Response> {
     if (!(await this.setupCode(body.code))) return fail('wrong_code', 403);
     let verified;
     try {
@@ -357,7 +432,7 @@ export class Store extends DurableObject<Env> {
       credential.publicKey,
       credential.counter,
     );
-    return this.startSession(now);
+    return this.startSession(credential.id, device, now);
   }
 
   private async loginOptions(url: URL, now: number): Promise<Response> {
@@ -366,7 +441,7 @@ export class Store extends DurableObject<Env> {
     return json(options);
   }
 
-  private async loginVerify(url: URL, body: any, now: number): Promise<Response> {
+  private async loginVerify(url: URL, body: any, device: string, now: number): Promise<Response> {
     const response = body.response as AuthenticationResponseJSON | undefined;
     const passkey = this.sql
       .exec<{ public_key: ArrayBuffer; counter: number }>(
@@ -374,7 +449,8 @@ export class Store extends DurableObject<Env> {
         String(response?.id),
       )
       .toArray()[0];
-    if (!response || !passkey) return fail('passkey_refused', 400);
+    if (!response) return fail('passkey_refused', 400);
+    if (!passkey) return fail('unknown_passkey', 400);
     try {
       const verified = await verifyAuthenticationResponse({
         response,
@@ -389,7 +465,7 @@ export class Store extends DurableObject<Env> {
     } catch {
       return fail('passkey_refused', 400);
     }
-    return this.startSession(now);
+    return this.startSession(response.id, device, now);
   }
 }
 

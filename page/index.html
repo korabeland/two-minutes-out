@@ -75,7 +75,20 @@
         </header>
         <h2>{{name}}</h2>
         <p>Data from WMATA, subject to change without notice. This app is not made or endorsed by WMATA.</p>
-        <button class="btn go line" id="logout" type="button">Sign out</button>
+        <div id="access" hidden>
+          <section id="devices" aria-labelledby="devices-title">
+            <h2 id="devices-title" tabindex="-1">Devices</h2>
+            <p id="again">A device you sign out can sign in again with Face ID.</p>
+            <ul class="next"></ul>
+          </section>
+          <section id="passkeys" aria-labelledby="passkeys-title">
+            <h2 id="passkeys-title" tabindex="-1">Passkeys</h2>
+            <p id="lost">Lost a phone? Remove its passkey. That signs the phone out and stops it from signing in again.</p>
+            <ul class="next"></ul>
+            <p id="no-passkeys" hidden>There are none left. The next sign-in needs a new setup code.</p>
+          </section>
+        </div>
+        <button class="btn go line" id="logout" type="button">Sign out this device</button>
       </section>
     </div>
   </main>
@@ -111,6 +124,13 @@
       <p id="add-takes" class="fine" aria-live="polite"></p>
       <button class="btn go">Save route</button>
     </form>
+  </dialog>
+
+  <dialog id="forget" role="alertdialog" aria-labelledby="forget-title" aria-describedby="forget-outcome">
+    <h2 id="forget-title">Remove this passkey?</h2>
+    <div id="forget-outcome"></div>
+    <button class="btn go" id="forget-go" type="button">Remove passkey</button>
+    <button class="btn go line" id="forget-keep" type="button">Keep it</button>
   </dialog>
 
   <script src="/vendor/simplewebauthn.js"></script>

@@ -1,11 +1,12 @@
 import { addSheet } from './add.js';
+import { accessLists } from './devices.js';
 import { across, draw } from './line.js';
 import { age, delayAfter } from './refresh.js';
 import { fillArt, routeBlock, routeScreen } from './screens.js';
 import { clock, coming, LAST_KNOWN_AFTER, lead, untimed } from './trains.js';
 import { count, notices } from './words.js';
 
-const { startAuthentication, startRegistration } = window.SimpleWebAuthnBrowser;
+const { sendSignal, startAuthentication, startRegistration } = window.SimpleWebAuthnBrowser;
 const $ = (id) => document.getElementById(id);
 const MESSAGES = {
   offline: 'No signal. Connect to the internet and this page will try again.',
@@ -14,12 +15,14 @@ const MESSAGES = {
   unavailable: 'Metro’s data is not answering. The page will try again.',
   wrong_code: 'That setup code is wrong or already used.',
   passkey_refused: 'The passkey was not accepted. Try again.',
+  unknown_passkey: 'This passkey no longer works here. Use a setup code to make a new one.',
   same_station: 'Pick two different stations.',
   no_stations: 'Pick both stations from the list.',
   no_way: 'No way between those two stations was found.',
   long_name: 'Use a shorter name.',
   too_many_routes: 'Delete a route before saving another.',
   cancelled: 'Sign-in was cancelled.',
+  signed_out: 'This device was signed out.',
 };
 /** What stopped the reads, in front of when the last one was. */
 const CAUSES = {
@@ -107,6 +110,7 @@ function showSignIn(hasPasskey) {
   $('live-body').replaceChildren();
   screen = null;
   if ($('add').open) sheet.close();
+  access.clear();
   $('app').hidden = true;
   $('signin').hidden = false;
   $('signin').querySelector('header').after($('message'));
@@ -234,8 +238,9 @@ function go(moved = true) {
   section.querySelector('h1').focus({ preventScroll: true });
 }
 
-/** The open route has its own times, which the last read may not hold. */
-const needsRead = () => screen?.name === 'live' && !(live?.id === screen.id && live.turned === screen.turned);
+/** The open route has its own times, and Settings its lists, which the last read may not hold. */
+const needsRead = () =>
+  screen?.name === 'settings' || (screen?.name === 'live' && !(live?.id === screen.id && live.turned === screen.turned));
 
 function showAge() {
   const now = Date.now();
@@ -262,6 +267,12 @@ async function refresh() {
     const first = !routesKnown;
     routesKnown = true;
     if (first || (screen.name === 'live' && !routes.some(({ id }) => id === screen.id))) go(false);
+    // Before anything of Metro's, which may not answer while a lost phone has to be signed out.
+    if (screen.name === 'settings') {
+      const lists = await api('auth/devices');
+      if (!stands()) return;
+      access.show(lists);
+    }
     if (!stationsLoaded) await loadStations();
     const { name, id, turned } = screen;
     const answer = await api(name === 'live' ? `board?live=${id}${turned ? '&turned' : ''}` : 'board');
@@ -331,6 +342,24 @@ const sheet = addSheet({
   // The page shows and reads out the route just saved; its times follow.
   saved: ({ from, to }) => blocks.get(routes.find((route) => route.from === from && route.to === to)?.id)?.node.querySelector('a').focus(),
 });
+/** Asks the server to end a sign-in or a passkey, and shows what is left. */
+async function end(what) {
+  await attempt(async () => {
+    access.show(await api(`auth/${what}`, 'DELETE'));
+    // An answer asked for earlier may still list what is gone; this read replaces it.
+    refresh();
+  });
+  if (told) $('message').scrollIntoView({ block: 'nearest' });
+}
+const access = accessLists({
+  signOut: (id) => end(`devices/${id}`),
+  remove: async (id) => {
+    await end(`passkeys/${id}`);
+    // Lets the phone's own list of passkeys drop it. Only a hint: some browsers lack it, and some never answer.
+    if (!told) sendSignal({ signalName: 'unknownCredential', rpID: location.hostname, credentialID: id }).catch(() => {});
+  },
+});
+
 $('add-open').onclick = $('add-first').onclick = () => sheet.open();
 
 $('turn').onclick = () => {
@@ -377,6 +406,8 @@ $('logout').onclick = () =>
     await api('auth/logout', 'POST', {});
     history.replaceState(null, '', '#routes');
     showSignIn(true);
+    // Whether any passkey is left to sign in with.
+    await start();
   });
 
 window.addEventListener('hashchange', () => {
