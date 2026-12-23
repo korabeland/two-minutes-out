@@ -80,7 +80,7 @@ export function addSheet({ api, save, saved, explain }) {
   for (const box of boxes) {
     lists.observe(box.querySelector('[role=combobox]'), { attributeFilter: ['aria-expanded'] });
     // Lets go of the keyboard, which otherwise stays over the drawing and the button.
-    box.querySelector('[role=listbox]').addEventListener('click', () => setTimeout(() => document.activeElement.blur()));
+    box.querySelector('[role=listbox]').addEventListener('click', () => setTimeout(() => box.querySelector('[role=combobox]').blur()));
   }
   window.visualViewport?.addEventListener('resize', fit);
   window.addEventListener('resize', () => sheet.open && paint());

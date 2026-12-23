@@ -202,6 +202,18 @@ try {
   await add(phone.page, 'Prairie Fields', 'Basalt Point', 'Gym');
   await sees(phone.page, 'Takes the Red Line to Cedar Row, then the Green Line, 6 stops.');
   await soundInAll(phone.page, '03-new-route');
+  // Picking a station lets go of its field, and once also of the next one when the person was already there.
+  await phone.page.getByRole('combobox', { name: 'Get on' }).fill('Prairie Fields');
+  const field = await phone.page.getByRole('option', { name: 'Prairie Fields', exact: true }).evaluate(async (option) => {
+    const next = document.getElementById('to');
+    option.click();
+    next.focus();
+    await new Promise((r) => setTimeout(r));
+    const { id } = document.activeElement;
+    next.blur();
+    return id;
+  });
+  assert.equal(field, 'to', 'the next field keeps the keyboard');
   await save(phone.page);
   await shows(phone.page, 'Gym. Red Line to Oak Gate, 14 minutes, then 25 and 46 minutes. Prairie Fields to Basalt Point, change at Cedar Row for Green.');
   await sees(phone.page, 'Elevator out at Cedar Row');
