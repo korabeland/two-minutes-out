@@ -1,4 +1,5 @@
 // Stands in for api.wmata.com with made-up test replies in the same formats as its feeds.
+import { busFeed, busSchedule, busStops, madeUpArrivals } from './bus-data';
 import elevators from './fixtures/elevators.json';
 import incidents from './fixtures/incidents.json';
 import predictions from './fixtures/predictions.json';
@@ -23,6 +24,13 @@ export async function madeUpWmata(url: string, init: RequestInit = {}): Promise<
   if (next) {
     const codes = next[1]!.split(',');
     return Response.json({ Trains: predictions.Trains.filter((t) => codes.includes(t.LocationCode)) });
+  }
+  if (pathname === '/Bus.svc/json/jStops') return Response.json(busStops);
+  if (pathname === '/Bus.svc/json/jStopSchedule')
+    return Response.json(busSchedule(searchParams.get('StopID')!, searchParams.get('Date')!));
+  if (pathname === '/gtfs/bus-gtfsrt-tripupdates.pb') {
+    const now = Math.floor(Date.now() / 1000);
+    return new Response(busFeed(now, madeUpArrivals(now)));
   }
   return new Response('no made-up reply for this request', { status: 404 });
 }

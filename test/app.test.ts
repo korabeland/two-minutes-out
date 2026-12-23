@@ -48,6 +48,11 @@ describe('a stranger', () => {
     ['GET', 'board'],
     ['POST', 'routes'],
     ['DELETE', 'routes/1'],
+    ['GET', 'bus/stops'],
+    ['GET', 'bus/corner?stops=9000001'],
+    ['GET', 'bus/saved'],
+    ['POST', 'bus/saved'],
+    ['DELETE', 'bus/saved/9000001'],
   ])('is refused %s %s', async (method, path) => {
     const response = await call(path, method, method === 'POST' ? { from: 'A03', to: 'B03' } : undefined, { cookie: '' });
     expect(response.status).toBe(401);

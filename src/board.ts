@@ -19,6 +19,8 @@ const LIVE_FOR = 15_000;
 export interface Kept {
   get(key: string): { at: number; value: unknown } | null;
   put(key: string, at: number, value: unknown): void;
+  keys(prefix: string): string[];
+  drop(key: string): void;
 }
 
 /** Holds what was last read so that one WMATA request serves every device and route. */

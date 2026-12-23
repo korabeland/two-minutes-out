@@ -1,4 +1,4 @@
-// The one Durable Object: passkeys, sessions, saved routes and the cache of WMATA reads.
+// The one Durable Object: passkeys, sessions, saved routes and bus stops, and the cache of WMATA reads.
 // Sign-in runs here because a Durable Object is allowed far more computing per request than
 // the free plan's Worker.
 import {
@@ -11,7 +11,8 @@ import {
 } from '@simplewebauthn/server';
 import { DurableObject } from 'cloudflare:workers';
 import { name as appName } from '../app-name.json';
-import { Board, type SavedRoute } from './board';
+import { Board, type Kept, type SavedRoute } from './board';
+import { Buses, type SavedStop } from './buses';
 import { Wmata, WmataError } from './wmata';
 
 export interface Env {
@@ -28,6 +29,10 @@ const RENEW_AFTER = DAY;
 const CHALLENGE_LIFE = 5 * 60 * 1000;
 const MAX_CHALLENGES = 50;
 const MAX_ROUTES = 20;
+const MAX_STOPS = 20;
+/** Bounds the timetables one request may read. */
+const MAX_SIDES = 20;
+const MAX_STOP_NAME = 18;
 const MAX_NAME = 40;
 const COOKIE = '__Host-session';
 
@@ -46,24 +51,31 @@ const cookieHeader = (value: string, life: number) =>
 export class Store extends DurableObject<Env> {
   private readonly sql: SqlStorage;
   private readonly board: Board;
+  private readonly buses: Buses;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
-    this.board = new Board(
-      () => new Wmata(this.env.WMATA_API_KEY),
-      {
-        get: (key) => {
-          const row = this.sql
-            .exec<{ at: number; value: string }>('SELECT at, value FROM kept WHERE key = ?', key)
-            .toArray()[0];
-          return row ? { at: row.at, value: JSON.parse(row.value) } : null;
-        },
-        put: (key, at, value) =>
-          void this.sql.exec('INSERT OR REPLACE INTO kept VALUES (?, ?, ?)', key, at, JSON.stringify(value)),
+    const kept: Kept = {
+      get: (key) => {
+        const row = this.sql
+          .exec<{ at: number; value: string }>('SELECT at, value FROM kept WHERE key = ?', key)
+          .toArray()[0];
+        return row ? { at: row.at, value: JSON.parse(row.value) } : null;
       },
-      (work) => ctx.waitUntil(work),
-    );
+      put: (key, at, value) =>
+        void this.sql.exec('INSERT OR REPLACE INTO kept VALUES (?, ?, ?)', key, at, JSON.stringify(value)),
+      keys: (prefix) =>
+        this.sql
+          .exec<{ key: string }>('SELECT key FROM kept WHERE substr(key, 1, ?) = ?', prefix.length, prefix)
+          .toArray()
+          .map((row) => row.key),
+      drop: (key) => void this.sql.exec('DELETE FROM kept WHERE key = ?', key),
+    };
+    const wmata = () => new Wmata(this.env.WMATA_API_KEY);
+    const later = (work: Promise<unknown>) => ctx.waitUntil(work);
+    this.board = new Board(wmata, kept, later);
+    this.buses = new Buses(wmata, kept, later);
     // Earlier versions stored rides and fed them from a timer. Both go on the first wake after a publish.
     // Never deleteAll(): sign-in and saved routes share this storage.
     this.sql.exec('DROP TABLE IF EXISTS readings; DROP TABLE IF EXISTS rides;');
@@ -76,6 +88,8 @@ export class Store extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS kept (key TEXT PRIMARY KEY, at INTEGER NOT NULL, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS routes (id INTEGER PRIMARY KEY AUTOINCREMENT, from_code TEXT NOT NULL, to_code TEXT NOT NULL,
         from_name TEXT NOT NULL, to_name TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS stops (stop TEXT PRIMARY KEY, buses TEXT NOT NULL, name TEXT NOT NULL,
+        after_route INTEGER NOT NULL);
     `);
     // Routes saved before they could be named are in a table without the column.
     if (!this.sql.exec("SELECT 1 FROM pragma_table_info('routes') WHERE name = 'name'").toArray().length)
@@ -133,12 +147,23 @@ export class Store extends DurableObject<Env> {
       this.sql.exec('DELETE FROM routes WHERE id = ?', Number(remove[1]));
       return json({ routes: this.routes() });
     }
+    if (action === 'GET /api/bus/saved') return json({ stops: this.stops() });
+    const removeStop = /^DELETE \/api\/bus\/saved\/(\d+)$/.exec(action);
+    if (removeStop) {
+      this.sql.exec('DELETE FROM stops WHERE stop = ?', removeStop[1]);
+      this.buses.forget(removeStop[1]!);
+      return json({ stops: this.stops() });
+    }
     try {
+      if (action === 'GET /api/bus/stops') return json({ corners: (await this.buses.stops(now)).corners });
+      if (action === 'GET /api/bus/corner') return await this.corner(url, now);
+      if (action === 'POST /api/bus/saved') return await this.saveStop(body, now);
       if (action === 'GET /api/stations') return json({ stations: await this.board.stationList(now) });
       if (action === 'GET /api/board') {
         const open = url.searchParams.get('live');
         const live = open === null ? undefined : { id: Number(open), turned: url.searchParams.has('turned') };
-        return json(await this.board.board(this.routes(), now, live));
+        // A route's own screen shows no buses, so looking at one reads none.
+        return json(live ? await this.board.board(this.routes(), now, live) : await this.answer(now));
       }
       if (action === 'GET /api/way') {
         const [from, to] = ['from', 'to'].map((end) => url.searchParams.get(end) ?? '') as [string, string];
@@ -161,6 +186,58 @@ export class Store extends DurableObject<Env> {
          FROM routes ORDER BY id`,
       )
       .toArray();
+  }
+
+  /** Trains and buses. Buses are read beside the trains and can fail only for themselves. */
+  private async answer(now: number) {
+    const rail = this.board.board(this.routes(), now);
+    const buses = this.buses.board(this.stops(), now, rail);
+    const trains = await rail;
+    const read = Date.now();
+    const bus = await buses;
+    // The trains kept ageing while the buses were awaited.
+    return { ...trains, ageSeconds: trains.ageSeconds + Math.round((Date.now() - read) / 1000), buses: bus };
+  }
+
+  private stops(): SavedStop[] {
+    return this.sql
+      .exec<{ stop: string; buses: string; name: string; after: number }>(
+        'SELECT stop, buses, name, after_route AS after FROM stops ORDER BY rowid',
+      )
+      .toArray()
+      .map((row) => ({ ...row, buses: JSON.parse(row.buses) as string[] }));
+  }
+
+  private async corner(url: URL, now: number): Promise<Response> {
+    const ids = [...new Set((url.searchParams.get('stops') ?? '').split(','))];
+    const { byId } = await this.buses.stops(now);
+    if (ids.length > MAX_SIDES || !ids.every((id) => byId.has(id))) return fail('unknown_stop', 400);
+    return json({ sides: await this.buses.sides(ids, this.stops().map((s) => s.stop), now) });
+  }
+
+  /** Saving a saved stop again changes its buses and name, and leaves its place. */
+  private async saveStop(body: any, now: number): Promise<Response> {
+    const { byId } = await this.buses.stops(now);
+    const { stop, buses } = body;
+    const found = typeof stop === 'string' ? byId.get(stop) : undefined;
+    if (!found) return fail('unknown_stop', 400);
+    if (!Array.isArray(buses) || !buses.length || !buses.every((bus) => found.routes.includes(bus)))
+      return fail('unknown_bus', 400);
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    if (!name || name.length > MAX_STOP_NAME) return fail('bad_name', 400);
+    const stops = this.stops();
+    if (stops.length >= MAX_STOPS && !stops.some((s) => s.stop === stop)) return fail('too_many_stops', 400);
+    // The highest route number ever used, so deleting routes never moves a stop past a newer one.
+    const after =
+      this.sql.exec<{ seq: number }>("SELECT seq FROM sqlite_sequence WHERE name = 'routes'").toArray()[0]?.seq ?? 0;
+    this.sql.exec(
+      'INSERT INTO stops VALUES (?, ?, ?, ?) ON CONFLICT (stop) DO UPDATE SET buses = excluded.buses, name = excluded.name',
+      stop,
+      JSON.stringify([...new Set(buses)]),
+      name,
+      after,
+    );
+    return json({ stops: this.stops() });
   }
 
   private async addRoute(body: any, now: number): Promise<Response> {
