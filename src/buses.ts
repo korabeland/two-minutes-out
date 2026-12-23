@@ -273,7 +273,8 @@ export class Buses {
     if (saved && !held.stored)
       this.later(
         held.value.then((timetable) => {
-          if (!timetable || held.stored) return;
+          // A stop removed during the read has lost its entry, and its timetable is not to be stored.
+          if (!timetable || held.stored || this.timetables.get(key) !== held) return;
           held.stored = true;
           this.kept.put(key, now, timetable.rows);
         }),
@@ -361,7 +362,8 @@ export class Buses {
 
   /**
    * The bus part of an answer. It never throws: whatever cannot be read is said here. No timetable is asked for
-   * before `trains` settles, so timetables cannot make WMATA refuse a train read.
+   * before this answer's `trains` settle, so it cannot make WMATA refuse one of them. Timetables still going out
+   * for an earlier answer do share WMATA's ten a second with a later train read.
    */
   async board(saved: SavedStop[], now: number, trains: Promise<unknown>) {
     const bare = (stop: SavedStop) => ({
@@ -380,7 +382,8 @@ export class Buses {
         WAIT,
       );
       const budget = { left: TIMETABLES_PER_BOARD };
-      this.queue = Promise.allSettled([this.queue, trains]);
+      // The results are dropped: kept, each answer would stay in memory as part of the next one's queue.
+      this.queue = Promise.allSettled([this.queue, trains]).then(() => {});
       const [failed, known, timetables] = await Promise.all([
         within(
           this.live(now).then((error) => ({ error })),

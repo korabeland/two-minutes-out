@@ -28,6 +28,10 @@ let delisted: string[];
 let asked: URL[];
 /** Refused once each, as WMATA refuses a request over its 10 a second. */
 let refused: string[];
+/** Answered half a second late. */
+let slow: string[];
+/** How a reply that is no answer arrives, for the paths in `broken`. */
+let fault: 'fail' | 'hang' | 'cut off' | 'foreign';
 const reads = (path: string) => asked.filter((url) => url.pathname === path).length;
 
 async function wmata(url: string, init?: RequestInit) {
@@ -38,9 +42,18 @@ async function wmata(url: string, init?: RequestInit) {
     refused.splice(once, 1);
     return new Response('over the rate limit', { status: 429 });
   }
-  if (broken.includes(address.pathname)) return new Response('down', { status: 500 });
-  if (address.pathname === FEED) return new Response(busFeed(Math.floor(Date.now() / 1000), arrivals));
-  const response = await madeUpWmata(url, init);
+  if (slow.includes(address.pathname)) await new Promise((done) => setTimeout(done, 500));
+  const reply = async () =>
+    address.pathname === FEED
+      ? new Response(busFeed(Math.floor(Date.now() / 1000), arrivals))
+      : madeUpWmata(url, init);
+  if (broken.includes(address.pathname)) {
+    if (fault === 'fail') return new Response('down', { status: 500 });
+    if (fault === 'hang') return new Promise<Response>(() => {});
+    if (fault === 'foreign') return new Response('<html>Sign in to this network</html>');
+    return new Response((await (await reply()).arrayBuffer()).slice(0, -5));
+  }
+  const response = await reply();
   if (address.pathname !== '/Bus.svc/json/jStops') return response;
   const body = (await response.json()) as { Stops: { StopID: string }[] };
   return Response.json({ Stops: body.Stops.filter((s) => !delisted.includes(s.StopID)) });
@@ -64,6 +77,17 @@ const storedKeys = () =>
       .map((row) => row.key),
   );
 const at = (ms: number) => vi.setSystemTime(ms);
+/** As many routes as can be saved, written directly: each one saved over the API reads WMATA. */
+const fillRoutes = () =>
+  runInDurableObject(store(), (_, state) => {
+    const codes = stations.Stations.map((s) => s.Code);
+    for (let i = 0; i < 20; i++)
+      state.storage.sql.exec(
+        "INSERT INTO routes (from_code, to_code, from_name, to_name) VALUES (?, ?, 'a', 'b')",
+        codes[i]!,
+        codes[i + 30]!,
+      );
+  });
 
 beforeEach(async () => {
   arrivals = [];
@@ -71,6 +95,8 @@ beforeEach(async () => {
   delisted = [];
   asked = [];
   refused = [];
+  slow = [];
+  fault = 'fail';
   vi.useFakeTimers({ toFake: ['Date'] });
   at(NOON);
   vi.stubGlobal('fetch', wmata);
@@ -186,6 +212,17 @@ describe('saved stops', () => {
     const left = await call('bus/saved/9000001', 'DELETE');
     expect(left.body.stops).toEqual([{ stop: '9000002', buses: ['D50'], name: 'Work', after: 0 }]);
     expect(await storedKeys()).toEqual(['bus-stops', 'bus-times:9000002:2026-12-23']);
+
+    // A stop removed while its timetable is still on the way keeps none.
+    await call('bus/saved/9000002', 'DELETE');
+    await save('9000001', ['D50']);
+    slow = [SCHEDULE];
+    const before = reads(SCHEDULE);
+    const looking = buses();
+    await vi.waitFor(() => expect(reads(SCHEDULE)).toBeGreaterThan(before));
+    await call('bus/saved/9000001', 'DELETE');
+    await looking;
+    expect(await storedKeys()).toEqual(['bus-stops']);
   });
 
   it('keeps each stop behind the routes saved before it', async () => {
@@ -196,11 +233,15 @@ describe('saved stops', () => {
     expect(stops[0].after).toBe(routes[0].id);
   });
 
-  it('takes 20 stops, and still changes one of them', async () => {
+  it('takes 20 stops apart from the 20 routes, and still changes one of them', async () => {
+    await fillRoutes();
+    const { routes } = (await call('routes')).body;
     for (let i = 0; i < 20; i++) expect((await save(String(9000100 + i), ['C99'])).status).toBe(200);
     expect(await save('9000001', ['D50'])).toEqual({ status: 400, body: { error: 'too_many_stops' } });
     expect((await save('9000100', ['C99'], 'Renamed')).status).toBe(200);
     expect((await call('bus/saved')).body.stops).toHaveLength(20);
+    expect(routes).toHaveLength(20);
+    expect((await call('routes')).body.routes).toEqual(routes);
   });
 
   it.each([
@@ -299,16 +340,8 @@ describe('reading WMATA', () => {
     // 20 routes with their own travel times, 20 stops, nothing kept, and two timetable days: after midnight.
     at(Date.parse('2026-12-24T00:05:00-05:00'));
     for (let i = 0; i < 20; i++) await save(String(9000100 + i), ['C99']);
-    await runInDurableObject(store(), (_, state) => {
-      const codes = stations.Stations.map((s) => s.Code);
-      for (let i = 0; i < 20; i++)
-        state.storage.sql.exec(
-          "INSERT INTO routes (from_code, to_code, from_name, to_name) VALUES (?, ?, 'a', 'b')",
-          codes[i]!,
-          codes[i + 30]!,
-        );
-      state.storage.sql.exec('DELETE FROM kept');
-    });
+    await fillRoutes();
+    await runInDurableObject(store(), (_, state) => state.storage.sql.exec('DELETE FROM kept'));
     await abortAllDurableObjects();
     asked = [];
     expect((await call('board')).status).toBe(200);
@@ -331,7 +364,7 @@ describe('reading WMATA', () => {
     expect(first.stops[0].arrivals[0].destination).toBeTruthy();
   });
 
-  it('asks for no timetable until the trains have been read, so buses cannot use up the trains’ allowance', async () => {
+  it('asks for no timetable until the trains have been read, so they cannot use up its allowance', async () => {
     await call('routes', 'POST', { from: 'A01', to: 'B35' });
     await save('9000001', ['D50']);
     await runInDurableObject(store(), (_, state) => state.storage.sql.exec('DELETE FROM kept'));
@@ -387,7 +420,14 @@ describe('reading WMATA', () => {
     expect(stops[0]).toMatchObject({ listed: true, corner: null, arrivals: [{ bus: 'D50', min: 10 }] });
   });
 
-  it('answers with trains when nothing about buses can be read, then tries again', async () => {
+  it.each([
+    ['fail', 'fails'],
+    ['hang', 'never arrives'],
+    ['cut off', 'is cut off'],
+    ['foreign', 'is not WMATA’s'],
+  ] as const)('answers with trains when a bus reply is no answer (%s: it %s), then tries again', { timeout: 15_000 }, async (how, _) => {
+    fault = how;
+    arrivals = [{ stop: '9000001', route: 'D50', start: '12:00:00', at: SECOND + 10 * 60 }];
     await call('routes', 'POST', { from: 'A01', to: 'C15' });
     await save('9000001', ['D50']);
     await runInDurableObject(store(), (_, state) => {
@@ -403,6 +443,6 @@ describe('reading WMATA', () => {
 
     broken = [];
     at(NOON + 20_000);
-    expect((await buses()).stops[0].timetable).toHaveLength(5);
+    expect((await buses()).stops[0].arrivals).toMatchObject([{ destination: 'Archives', min: 9 }]);
   });
 });
