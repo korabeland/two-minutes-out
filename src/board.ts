@@ -1,4 +1,5 @@
 // What the page shows for the saved routes, built from WMATA's answers.
+import { follow, type Coming } from './live';
 import { Network, type Leg } from './routes';
 import { Wmata, WmataError, type Prediction, type TravelInfo } from './wmata';
 
@@ -6,6 +7,8 @@ export interface SavedRoute {
   id: number;
   from: string;
   to: string;
+  /** What the owner calls it, or null. */
+  name: string | null;
 }
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -86,65 +89,105 @@ export class Board {
     return [...byName].map(([name, code]) => ({ code, name })).sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  async board(routes: SavedRoute[], now: number) {
+  /** One way between two stations, for the drawing shown before a route is saved. */
+  async way(from: string, to: string, now: number) {
+    const network = await this.network(now);
+    const legs = network.station(from) && network.station(to) && network.legs(from, to);
+    if (!legs?.length) return null;
+    const travel = await this.read(`travel:${from}:${to}`, LIVE_FOR, now, () => this.wmata().travelInfo(from, to)).catch(
+      () => null,
+    );
+    return { ...drawn(network, { from, to }, legs), travel: travel?.value ?? null };
+  }
+
+  /** `open` names the route whose own screen is showing, which also follows its trains. */
+  async board(routes: SavedRoute[], now: number, open?: { id: number; turned: boolean }) {
     const network = await this.network(now);
     const wmata = this.wmata();
-    const planned = routes.map((route) => ({ route, legs: network.legs(route.from, route.to) }));
-    const starts = [...new Set(planned.flatMap((p) => network.codes(p.route.from)))].sort();
-    // Alerts and outages may fail alone and leave the trains; a key fault is the whole board's.
+    const plan = (route: SavedRoute) => ({ route, legs: network.legs(route.from, route.to) ?? [] });
+    const planned = routes.map(plan);
+    const chosen = routes.find((route) => route.id === open?.id);
+    const live = chosen && plan(open!.turned ? { ...chosen, from: chosen.to, to: chosen.from } : chosen);
+    const starts = [
+      ...new Set([...planned, ...(live ? [live] : [])].flatMap((p) => network.codes(p.route.from))),
+    ].sort();
+    // Alerts, outages and trip times may fail alone and leave the trains; a key fault is the whole board's.
     const optional = <T>(feed: Promise<T>) =>
       feed.catch((error) => {
         if (error instanceof WmataError && error.reason !== 'unavailable') throw error;
         return null;
       });
-    const [trains, incidents, outages] = await Promise.all([
+    const [trains, incidents, outages, trips] = await Promise.all([
       this.read(`trains:${starts}`, LIVE_FOR, now, () => wmata.nextTrains(starts)),
       optional(this.read('incidents', LIVE_FOR, now, () => wmata.incidents())),
       optional(this.read('elevators', LIVE_FOR, now, () => wmata.elevatorOutages())),
+      live ? optional(this.read('trips', LIVE_FOR, now, () => wmata.tripUpdates())) : null,
     ]);
-    const readAt = [trains, incidents, outages].flatMap((feed) => (feed ? [feed.at] : []));
+    const readAt = [trains, incidents, outages, trips].flatMap((feed) => (feed ? [feed.at] : []));
+
+    const describe = ({ route, legs }: { route: SavedRoute; legs: Leg[] }, coming: Coming[]) => {
+      // A train past its line's usual ends can be on a line the planned way does not name; its alerts count.
+      const lines = [...new Set([...legs.flatMap((l) => l.lines), ...coming.map((t) => t.train.line)])];
+      const stops = new Set([route.from, route.to, ...legs.map((l) => l.from)].flatMap((c) => network.codes(c)));
+      return {
+        id: route.id,
+        name: route.name,
+        ...drawn(network, route, legs),
+        changes: legs.slice(1).map((l) => network.name(l.from)),
+        travel:
+          this.stored<TravelInfo | null>(`travel:${route.from}:${route.to}`, now, () =>
+            wmata.travelInfo(route.from, route.to),
+          )?.value ?? null,
+        trains: coming.map(({ train, serves }) => ({
+          line: train.line,
+          destination: train.destinationName,
+          min: train.min,
+          cars: train.cars,
+          sure: serves !== 'unknown',
+          endsBefore: serves === 'short' ? network.name(legs[0]!.to) : null,
+        })),
+        // Null says the feed could not be read, which is not the same as nothing to report.
+        delays:
+          incidents &&
+          incidents.value
+            .filter((i) => i.lines.some((l) => lines.includes(l)))
+            .map((i) => ({ lines: i.lines, description: i.description })),
+        outages:
+          outages &&
+          outages.value
+            .filter((o) => stops.has(o.station))
+            .map((o) => ({ station: network.name(o.station), location: o.location, returns: o.returns })),
+      };
+    };
+    const coming = ({ route, legs }: { route: SavedRoute; legs: Leg[] }) =>
+      legs[0] ? nextFor(network, legs[0], route, trains.value) : [];
 
     return {
       /** Age of the oldest live feed, which is what the page reports. */
       // Timed now, not at the request, so waits for WMATA count toward the age.
       ageSeconds: Math.round((Date.now() - Math.min(...readAt)) / 1000),
-      routes: planned.map(({ route, legs }) => {
-        const coming = legs?.[0] ? nextFor(network, legs[0], route, trains.value) : [];
-        // A train past its line's usual ends can be on a line the planned way does not name; its alerts count.
-        const lines = [...new Set([...(legs?.flatMap((l) => l.lines) ?? []), ...coming.map((t) => t.line)])];
-        const stops = new Set(
-          [route.from, route.to, ...(legs?.map((l) => l.from) ?? [])].flatMap((c) => network.codes(c)),
-        );
-        return {
-          id: route.id,
-          from: network.name(route.from),
-          to: network.name(route.to),
-          changes: (legs ?? []).slice(1).map((l) => network.name(l.from)),
-          travel:
-            this.stored<TravelInfo | null>(`travel:${route.from}:${route.to}`, now, () =>
-              wmata.travelInfo(route.from, route.to),
-            )?.value ?? null,
-          trains: coming,
-          // Null says the feed could not be read, which is not the same as nothing to report.
-          delays:
-            incidents &&
-            incidents.value
-              .filter((i) => i.lines.some((l) => lines.includes(l)))
-              .map((i) => ({ lines: i.lines, description: i.description })),
-          outages:
-            outages &&
-            outages.value
-              .filter((o) => stops.has(o.station))
-              .map((o) => ({ station: network.name(o.station), location: o.location, returns: o.returns })),
-        };
-      }),
+      routes: planned.map((one) => describe(one, coming(one))),
+      live: live && {
+        ...describe(live, coming(live)),
+        turned: open!.turned,
+        ...follow(network, live.legs, coming(live), trips?.value ?? null, trains.at, Date.now()),
+      },
     };
   }
 }
 
+/** What the map drawing of a route needs. */
+const drawn = (network: Network, { from, to }: { from: string; to: string }, legs: Leg[]) => ({
+  from: network.name(from),
+  to: network.name(to),
+  legs: legs.map((leg) => ({ lines: leg.lines, stops: network.stops(leg).map((place) => network.name(place)) })),
+  /** False where the line runs on past the end of the route. */
+  endsLine: legs.length > 0 && network.endsLine(legs.at(-1)!),
+});
+
 const order = (min: string | null) => (min === 'BRD' ? -2 : min === 'ARR' ? -1 : min === null ? 999 : Number(min));
 
-function nextFor(network: Network, leg: Leg, route: SavedRoute, trains: Prediction[]) {
+function nextFor(network: Network, leg: Leg, route: SavedRoute, trains: Prediction[]): Coming[] {
   const here = network.codes(route.from);
   const heading = network
     .eachOnce(trains.filter((t) => here.includes(t.station)))
@@ -155,13 +198,5 @@ function nextFor(network: Network, leg: Leg, route: SavedRoute, trains: Predicti
   return heading
     .filter((t) => t.serves !== (through ? 'short' : 'yes'))
     .sort((a, b) => order(a.train.min) - order(b.train.min))
-    .slice(0, 4)
-    .map(({ train, serves }) => ({
-      line: train.line,
-      destination: train.destinationName,
-      min: train.min,
-      cars: train.cars,
-      sure: serves !== 'unknown',
-      endsBefore: serves === 'short' ? network.name(leg.to) : null,
-    }));
+    .slice(0, 4);
 }
