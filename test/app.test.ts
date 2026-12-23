@@ -2,6 +2,8 @@
 // that a stranger gets no page data, that a sign-in lasts at least 30 days, that a missing key
 // shows its own message, and that the key never reaches the browser. From the map design: a route has
 // the owner's own name, its stations in riding order, and on its own screen the trains that are moving.
+// From the ask to end a lost phone's sign-in: its passkey and every sign-in that may be its own go, the
+// device that asks stays, and a sign-in from before this was built can be ended as well.
 import { abortAllDurableObjects, env, runInDurableObject, SELF } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SESSION_LIFE, type Env } from '../src/store';
@@ -13,11 +15,13 @@ const TOKEN = 'ab'.repeat(32);
 const bindings = env as unknown as Env;
 const store = () => bindings.STORE.get(bindings.STORE.idFromName('owner'));
 
-async function signIn() {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(TOKEN));
-  const hash = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+const sha256 = async (text: string) => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
+/** Signs a device in as every version of the app has: only a sign-in since passkeys were recorded names one. */
+async function signIn(token = TOKEN, passkey?: string) {
+  const hash = [...(await sha256(token))].map((b) => b.toString(16).padStart(2, '0')).join('');
   await runInDurableObject(store(), (_, state) => {
-    state.storage.sql.exec('INSERT OR REPLACE INTO sessions VALUES (?, ?)', hash, Date.now() + SESSION_LIFE);
+    state.storage.sql.exec('INSERT OR REPLACE INTO sessions (hash, expires) VALUES (?, ?)', hash, Date.now() + SESSION_LIFE);
+    if (passkey) state.storage.sql.exec('UPDATE sessions SET passkey = ? WHERE hash = ?', passkey, hash);
   });
 }
 
@@ -32,7 +36,7 @@ beforeEach(async () => {
   vi.stubGlobal('fetch', madeUpWmata);
   // The store outlives each test, in storage and in memory.
   await runInDurableObject(store(), (_, state) => {
-    state.storage.sql.exec('DELETE FROM routes; DELETE FROM sessions; DELETE FROM kept;');
+    state.storage.sql.exec('DELETE FROM routes; DELETE FROM sessions; DELETE FROM kept; DELETE FROM passkeys;');
   });
   await abortAllDurableObjects();
 });
@@ -53,6 +57,9 @@ describe('a stranger', () => {
     ['GET', 'bus/saved'],
     ['POST', 'bus/saved'],
     ['DELETE', 'bus/saved/9000001'],
+    ['GET', 'auth/devices'],
+    ['DELETE', `auth/devices/${'0'.repeat(64)}`],
+    ['DELETE', 'auth/passkeys/owner-passkey'],
   ])('is refused %s %s', async (method, path) => {
     const response = await call(path, method, method === 'POST' ? { from: 'A03', to: 'B03' } : undefined, { cookie: '' });
     expect(response.status).toBe(401);
@@ -91,8 +98,85 @@ describe('a signed-in session', () => {
   });
 });
 
+describe('a lost phone', () => {
+  const [PHONE, OLD, TABLET] = ['01', '02', '03'].map((byte) => byte.repeat(32)) as [string, string, string];
+  const as = (token: string, path: string) => call(path, 'GET', undefined, { cookie: `__Host-session=${token}` });
+  const keep = (id: string, key = new Uint8Array(1)) =>
+    runInDurableObject(store(), (_, state) => void state.storage.sql.exec('INSERT INTO passkeys VALUES (?, ?, 0)', id, key));
+
+  it('loses its passkey and every sign-in that may have used it, and no other device does', async () => {
+    await keep('lost');
+    await keep('mine');
+    await signIn(TOKEN, 'mine');
+    await signIn(TABLET, 'mine');
+    await signIn(PHONE, 'lost');
+    await signIn(OLD);
+    const left = (await (await call('auth/passkeys/lost', 'DELETE')).json()) as any;
+    expect(left.passkeys.map((passkey: any) => passkey.id)).toEqual(['mine']);
+    expect(left.devices.map((device: any) => device.current)).toEqual([true, false]);
+    const open = await Promise.all([TOKEN, TABLET, PHONE, OLD].map(async (token) => (await as(token, 'routes')).status));
+    expect(open).toEqual([200, 200, 401, 401]);
+  });
+
+  it('is not let in by a check of its passkey that was under way when the passkey was removed', async () => {
+    await signIn(TOKEN, 'mine');
+    const pair = (await crypto.subtle.generateKey('Ed25519', true, ['sign', 'verify'])) as CryptoKeyPair;
+    const raw = new Uint8Array((await crypto.subtle.exportKey('raw', pair.publicKey)) as ArrayBuffer);
+    // The public key as a passkey carries it: an Ed25519 key in COSE.
+    await keep('lost', new Uint8Array([0xa4, 1, 1, 3, 0x27, 0x20, 6, 0x21, 0x58, 0x20, ...raw]));
+    const base64url = (bytes: Uint8Array) =>
+      btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+    const faceId = async () => {
+      const { challenge } = (await (await call('auth/login/options', 'POST', {}, { cookie: '' })).json()) as any;
+      const client = new TextEncoder().encode(JSON.stringify({ type: 'webauthn.get', challenge, origin: ORIGIN }));
+      // The site, then "present and verified", then a counter that stays 0, as Apple's does.
+      const authenticator = new Uint8Array([...(await sha256(new URL(ORIGIN).hostname)), 0x05, 0, 0, 0, 0]);
+      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', client));
+      const signature = await crypto.subtle.sign('Ed25519', pair.privateKey, new Uint8Array([...authenticator, ...digest]));
+      const response = {
+        clientDataJSON: base64url(client),
+        authenticatorData: base64url(authenticator),
+        signature: base64url(new Uint8Array(signature)),
+      };
+      return call('auth/login/verify', 'POST', { response: { id: 'lost', rawId: 'lost', type: 'public-key', clientExtensionResults: {}, response } }, { cookie: '' });
+    };
+    expect((await faceId()).status).toBe(200);
+
+    const verify = crypto.subtle.verify.bind(crypto.subtle);
+    const checked = vi.spyOn(crypto.subtle, 'verify').mockImplementation(async (...given) => {
+      const right = await verify(...given);
+      await call('auth/passkeys/lost', 'DELETE');
+      return right;
+    });
+    const late = await faceId();
+    checked.mockRestore();
+    expect([late.status, await late.json(), late.headers.get('set-cookie')]).toEqual([400, { error: 'unknown_passkey' }, null]);
+    expect(((await (await call('auth/devices')).json()) as any).devices).toHaveLength(1);
+  });
+
+  // The published app already holds sign-ins in the table as it was before devices were recorded.
+  it('signed in before devices were recorded is still listed, and by its name once it is used', async () => {
+    await signIn();
+    await signIn(PHONE);
+    await runInDurableObject(store(), (_, state) => {
+      state.storage.sql.exec(`CREATE TABLE earlier (hash TEXT PRIMARY KEY, expires INTEGER NOT NULL);
+        INSERT INTO earlier SELECT hash, expires FROM sessions;
+        DROP TABLE sessions;
+        ALTER TABLE earlier RENAME TO sessions`);
+    });
+    await abortAllDurableObjects();
+    const names = async () => ((await (await call('auth/devices')).json()) as any).devices.map((device: any) => device.device);
+    expect(await names()).toEqual(['Other device', null]);
+    await call('routes', 'GET', undefined, {
+      cookie: `__Host-session=${PHONE}`,
+      'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1',
+    });
+    expect(await names()).toEqual(['Other device', 'iPhone']);
+  });
+});
+
 describe('saved routes', () => {
-  beforeEach(signIn);
+  beforeEach(() => signIn());
 
   const board = async () => (await (await call('board')).json()) as any;
 
