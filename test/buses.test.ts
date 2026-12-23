@@ -104,7 +104,7 @@ beforeEach(async () => {
   const hash = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
   await runInDurableObject(store(), (_, state) => {
     state.storage.sql.exec('DELETE FROM routes; DELETE FROM stops; DELETE FROM sessions; DELETE FROM kept;');
-    state.storage.sql.exec('INSERT INTO sessions VALUES (?, ?)', hash, NOON + SESSION_LIFE);
+    state.storage.sql.exec('INSERT INTO sessions (hash, expires) VALUES (?, ?)', hash, NOON + SESSION_LIFE);
   });
   await abortAllDurableObjects();
 });

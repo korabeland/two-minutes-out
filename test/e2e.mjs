@@ -3,7 +3,8 @@
 // signal each show a plain message, and the key is never sent to the browser. From the approved map design:
 // each route is told by line, minutes and stations, delays and old times are told in words and by the line
 // and trains, nothing is cut off at the largest text, colors and labels pass an accessibility check, and
-// trains do not glide for a person who asked for less motion.
+// trains do not glide for a person who asked for less motion. And from the ask to end a lost phone's sign-in:
+// another device signs the phone out, removes its passkey so that it cannot come back, and stays signed in itself.
 // Runs the Worker locally on made-up test responses, in Chrome with a virtual passkey device.
 // Set E2E_SHOTS to a folder to keep screenshots.
 import assert from 'node:assert/strict';
@@ -55,8 +56,12 @@ async function stop() {
 
 const browser = await chromium.launch({ channel: 'chrome' });
 const bodies = [];
-async function device(credential) {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+/** What each browser says of itself, as Safari does. */
+const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1';
+const IPAD = 'Mozilla/5.0 (iPad; CPU OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1';
+const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15';
+async function device(userAgent, credential) {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, userAgent });
   context.setDefaultTimeout(10_000);
   const page = await context.newPage();
   page.on('response', async (response) => bodies.push(await response.text().catch(() => '')));
@@ -66,12 +71,19 @@ async function device(credential) {
     options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true,
       isUserVerified: true, automaticPresenceSimulation: true },
   });
-  // Stands for the passkey syncing to another device, as iCloud Keychain does.
-  if (credential) await cdp.send('WebAuthn.addCredential', { authenticatorId, credential });
+  // Stands for the passkey syncing to another device, as iCloud Keychain does. Unlike Apple's, Chrome's counts its
+  // uses, and the server refuses a count that has fallen behind.
+  const hold = async (credential) => {
+    await cdp.send('WebAuthn.clearCredentials', { authenticatorId });
+    await cdp.send('WebAuthn.addCredential', { authenticatorId, credential });
+  };
+  if (credential) await hold(credential);
   const passkey = async () => (await cdp.send('WebAuthn.getCredentials', { authenticatorId })).credentials[0];
-  return { context, page, passkey };
+  return { context, page, passkey, hold };
 }
-const shot = async (page, name) => shots && (await page.screenshot({ path: join(shots, `${name}.png`), fullPage: true }));
+/** The whole page, but an open sheet only as it stands on the screen: it covers no more than that. */
+const shot = async (page, name) =>
+  shots && (await page.screenshot({ path: join(shots, `${name}.png`), fullPage: !(await page.locator('dialog[open]').count()) }));
 const sees = (page, text) => page.getByText(text).first().waitFor({ timeout: 10_000 });
 /** A saved route, found by the sentence a screen reader says for it. */
 const route = (page, words) => page.getByRole('link', { name: words });
@@ -91,8 +103,12 @@ const save = (page) => page.getByRole('button', { name: 'Save route' }).click();
 const axe = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
 /** Checks one screen as it stands: labels and contrast, and that every word is inside the page, whole and clear of the rest. */
 async function sound(page, name) {
-  // A button fades from one theme's colors to the other's, and is neither until it is done.
-  await page.evaluate(() => Promise.all(document.getAnimations().map(({ finished }) => finished)));
+  // A button fades from one theme's colors to the other's, and is neither until it is done. A fade that turns back
+  // midway, as when a sheet opens over the button just pressed, ends early and another follows it.
+  await page.evaluate(async () => {
+    const fading = () => document.getAnimations().filter(({ playState }) => playState === 'running');
+    while (fading().length) await Promise.allSettled(fading().map(({ finished }) => finished));
+  });
   await shot(page, name);
   if (!(await page.evaluate(() => 'axe' in window))) await page.evaluate(axe);
   const { violations } = await page.evaluate(() => window.axe.run(document, { resultTypes: ['violations'] }));
@@ -166,7 +182,7 @@ try {
   assert.equal(stranger.status, 401);
   assert.deepEqual(await stranger.json(), { error: 'signed_out' });
 
-  const phone = await device();
+  const phone = await device(IPHONE);
   await phone.page.goto(origin);
   // The delivery ask: the displayed name is kept in one place.
   const { name } = JSON.parse(readFileSync('app-name.json', 'utf8'));
@@ -285,6 +301,7 @@ try {
 
   await phone.page.getByRole('link', { name: 'Settings' }).click();
   await sees(phone.page.locator('#settings'), 'subject to change without notice');
+  await phone.page.locator('#passkeys li').waitFor();
   await soundInAll(phone.page, '09-settings');
   await phone.page.getByRole('link', { name: 'Back to routes' }).click();
 
@@ -297,7 +314,7 @@ try {
   await phone.page.reload();
   await shows(phone.page, /Prairie Fields to Basalt Point/);
 
-  const mac = await device(await phone.passkey());
+  const mac = await device(MAC, await phone.passkey());
   await mac.page.goto(origin);
   await mac.page.getByRole('button', { name: 'Sign in with Face ID' }).waitFor();
   await soundInAll(mac.page, '10-signed-out');
@@ -391,6 +408,7 @@ try {
   await sees(mac.page, 'No signal.');
   await after(120_000);
   assert.equal(checks, 1, 'a hidden page does not retry its sign-in check');
+  await phone.hold(await mac.passkey());
   await mac.context.close();
 
   // No signal: first with the page open, then opening it afresh.
@@ -435,14 +453,14 @@ try {
   await shot(phone.page, '15-missing-key');
 
   await phone.page.getByRole('link', { name: 'Settings' }).click();
-  await phone.page.getByRole('button', { name: 'Sign out' }).click();
+  await phone.page.getByRole('button', { name: 'Sign out this device' }).click();
   await phone.page.getByRole('button', { name: 'Sign in with Face ID' }).waitFor();
   assert.equal(await phone.page.locator('#route-list li').count(), 0, 'signing out clears the saved routes');
 
   // The phone need not hold an earlier passkey: a new setup code adds one for another device.
   await stop();
   await serve({ WMATA_API_KEY: KEY, SETUP_CODE: `${CODE}-2` });
-  const tablet = await device();
+  const tablet = await device(IPAD);
   await tablet.page.goto(origin);
   await tablet.page.getByRole('button', { name: 'Sign in with Face ID' }).waitFor();
   await shot(tablet.page, '16-second-device');
@@ -457,6 +475,87 @@ try {
   await shot(tablet.page, '17-second-device-code');
   await tablet.page.getByRole('button', { name: 'Create passkey' }).click();
   await shows(tablet.page, /Prairie Fields to Basalt Point/);
+
+  // The phone is lost while signed in. Being shown again makes a page read at once.
+  const wake = ({ page }) => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  const faceId = () => phone.page.getByRole('button', { name: 'Sign in with Face ID' });
+  await phone.page.reload();
+  await faceId().click();
+  await shows(phone.page, /Prairie Fields to Basalt Point/);
+  await tablet.page.getByRole('link', { name: 'Settings' }).click();
+  const rows = (list) => tablet.page.locator(`#${list} li > span`).evaluateAll((spans) => spans.map((span) => [...span.children].map((part) => part.textContent)));
+  await tablet.page.locator('#devices li').nth(2).waitFor();
+  assert.deepEqual(await rows('devices'), [['This device', 'iPad'], ['iPhone', 'Last used today'], ['Mac or iPad', 'Last used today']]);
+  assert.deepEqual(await rows('passkeys'), [['Used on iPhone', 'Last sign-in today.'], ['Used on iPad', 'Last sign-in today. This device uses it.']]);
+  await soundInAll(tablet.page, '18-devices');
+  await tablet.page.setViewportSize({ width: 320, height: 700 });
+  await soundInAll(tablet.page, '18-narrow-devices');
+  await tablet.page.setViewportSize({ width: 390, height: 844 });
+  await tablet.page.getByRole('button', { name: 'Sign out iPhone' }).click();
+  await tablet.page.getByRole('button', { name: 'Sign out iPhone' }).waitFor({ state: 'detached' });
+  await wake(phone);
+  await faceId().waitFor();
+  assert.equal(await phone.page.locator('#route-list li').count(), 0, 'a phone signed out from elsewhere shows no routes');
+
+  // Signing out alone does not stop Face ID. Removing the passkey does.
+  await faceId().click();
+  await shows(phone.page, /Prairie Fields to Basalt Point/);
+  await wake(tablet);
+  await tablet.page.getByRole('button', { name: 'Sign out iPhone' }).waitFor();
+  const question = tablet.page.getByRole('alertdialog', { name: 'Remove this passkey?' });
+  await tablet.page.getByRole('button', { name: 'Remove passkey: Used on iPhone' }).click();
+  await question.getByText('2 other devices will be signed out: iPhone, and Mac or iPad.').waitFor();
+  assert.equal(await question.getByText('This device').count(), 0);
+  await soundInAll(tablet.page, '19-remove-passkey');
+  await question.getByRole('button', { name: 'Keep it' }).click();
+  assert.equal(await tablet.page.locator('#passkeys li').count(), 2, 'nothing is removed before the answer');
+  // Held a moment too long, Enter also presses whatever the question opens on. If that removed the passkey, the question
+  // would be gone from the next step.
+  await tablet.page.getByRole('button', { name: 'Remove passkey: Used on iPhone' }).focus();
+  await tablet.page.keyboard.down('Enter');
+  await question.waitFor();
+  await tablet.page.keyboard.down('Enter');
+  await tablet.page.keyboard.up('Enter');
+  await question.getByRole('button', { name: 'Keep it' }).click();
+  // A removal that never got through is not sent again, so the lost phone keeps its access until the person asks again.
+  await tablet.page.route('**/api/auth/passkeys/*', (request) => request.abort());
+  await tablet.page.getByRole('button', { name: 'Remove passkey: Used on iPhone' }).click();
+  await question.getByRole('button', { name: 'Remove passkey' }).click();
+  await sees(tablet.page, 'may not have been done');
+  await soundInAll(tablet.page, '19-removal-unanswered');
+  await tablet.page.unroute('**/api/auth/passkeys/*');
+  await tablet.page.getByRole('button', { name: 'Remove passkey: Used on iPhone' }).click();
+  await question.getByRole('button', { name: 'Remove passkey' }).click();
+  await tablet.page.locator('#devices li').nth(1).waitFor({ state: 'detached' });
+  assert.deepEqual(await rows('passkeys'), [['Used on iPad', 'Last sign-in today. This device uses it.']]);
+  await shot(tablet.page, '20-passkey-removed');
+  await wake(phone);
+  await faceId().click();
+  await sees(phone.page, 'This passkey no longer works here. Use a setup code to make a new one.');
+  await soundInAll(phone.page, '21-passkey-refused');
+
+  // The passkey in hand may be the lost phone's too, when iCloud shares it. On the smallest phone the largest text makes
+  // this question taller than the screen. Opened on its last button, it hid its own heading.
+  await tablet.page.setViewportSize({ width: 320, height: 568 });
+  await tablet.page.evaluate(() => (document.documentElement.style.fontSize = '34px'));
+  await tablet.page.getByRole('button', { name: 'Remove passkey: Used on iPad' }).click();
+  await question.getByText('This device uses it too. It stays signed in now, but signing in here again will need a new setup code.').waitFor();
+  assert.ok(await question.evaluate((sheet) => sheet.querySelector('h2').getBoundingClientRect().top >= sheet.getBoundingClientRect().top), 'the question opens on its heading');
+  await soundInAll(tablet.page, '22-narrow-remove-own-passkey');
+  await tablet.page.setViewportSize({ width: 390, height: 844 });
+  await soundInAll(tablet.page, '22-remove-own-passkey');
+  await question.getByRole('button', { name: 'Remove passkey' }).click();
+  await sees(tablet.page, 'There are none left. The next sign-in needs a new setup code.');
+  await soundInAll(tablet.page, '23-no-passkeys');
+  for (let i = 0; (await tablet.passkey()) && i < 50; i++) await new Promise((r) => setTimeout(r, 100));
+  assert.equal(await tablet.passkey(), undefined, 'the device itself forgets the removed passkey');
+  await tablet.page.getByRole('link', { name: 'Back to routes' }).click();
+  await tablet.page.reload();
+  await shows(tablet.page, /Prairie Fields to Basalt Point/);
+  await tablet.page.getByRole('link', { name: 'Settings' }).click();
+  await tablet.page.getByRole('button', { name: 'Sign out this device' }).click();
+  await tablet.page.getByLabel('Setup code').waitFor();
+  assert.equal(await tablet.page.getByRole('button', { name: 'Sign in with Face ID' }).count(), 0, 'no Face ID button once no passkey is left');
 
   assert.ok(bodies.length > 10);
   assert.ok(bodies.every((body) => !body.includes(KEY)), 'no response carries the Metro key');

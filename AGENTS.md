@@ -47,7 +47,9 @@ The published app reads two Worker secrets, which live only in Cloudflare and ar
 
 Never write either into a file in the repository, a command line, a log or a chat. Keep request logging (`observability`) off.
 
-A setup code works once. To add another passkey, set `SETUP_CODE` to a new value, then choose “Use a setup code” on the sign-in page. It only adds: old passkeys and other devices' sign-ins cannot be removed yet.
+A setup code works once. To add another passkey, set `SETUP_CODE` to a new value, then choose “Use a setup code” on the sign-in page. It adds one and removes none.
+
+To shut out a lost phone, open Settings on another signed-in device and remove the phone's passkey. That ends every sign-in made with that passkey, except on the device doing it. A passkey that iCloud shares is the same one on every device it reaches, so removing it can leave none. Signing out alone does not stop a phone from signing in again. Once no passkey is left, the next sign-in needs a new `SETUP_CODE`. If no device is signed in, set a new `SETUP_CODE` first and sign in with it.
 
 ## Rules
 
@@ -69,6 +71,7 @@ A setup code works once. To add another passkey, set `SETUP_CODE` to a new value
 - `page/`, `public/`: the page. It holds no data.
 - `public/line.js` with `public/line.css`: the route line, the app's one custom drawing. It takes data and knows nothing of the page, so other pages can draw with it. Every bend is 45 degrees.
 - `public/words.js`, `public/trains.js`: what a route says, also to a screen reader, and how its minutes fall between reads. `public/screens.js`, `public/add.js` and `public/app.js` put them on the page.
+- `public/devices.js`: the devices and passkeys in Settings, and what removing a passkey will do.
 - Station search is Basecoat's combobox. `scripts/build.mjs` copies it into `public/vendor/`.
 - A new file in `public/` that the page needs also goes in the list in `public/sw.js`, or the page does not open without a signal.
 - `test/fixtures/`: made-up replies in the formats of WMATA's feeds, used by every test. `test/trips.ts` makes up the train positions. The bus replies are in `test/bus-data.ts`, because their times follow the clock.
