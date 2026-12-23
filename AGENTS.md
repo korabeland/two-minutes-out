@@ -1,6 +1,6 @@
 # Two Minutes Out
 
-A private web app for one person on Cloudflare's free Workers plan. It saves Metrorail routes and shows the next trains, rail delays and elevator outages for each. It follows a ride on a tapped train and keeps an audit of it.
+A private web app for one person on Cloudflare's free Workers plan. It saves Metrorail routes and shows the next trains, rail delays and elevator outages for each.
 
 ## Build, test, publish
 
@@ -23,7 +23,7 @@ GitHub Actions runs `npm run check` on every pull request and on pushes to `main
 
 ## Publishing
 
-Every push to `main` publishes the app by itself: once `npm run check` has passed on that commit, the `publish` job in the same workflow runs `npm run publish:app`. Nobody runs a command. If a check or the publish fails, the version already live stays up. Saved routes, rides and their audits, sign-in and the Worker secrets are kept, and a ride that is running goes on being followed.
+Every push to `main` publishes the app by itself: once `npm run check` has passed on that commit, the `publish` job in the same workflow runs `npm run publish:app`. Nobody runs a command. If a check or the publish fails, the version already live stays up. Saved routes, sign-in and the Worker secrets are kept.
 
 - Only `main` publishes, and only from this public repository. A merge replaces whatever is live, including a branch someone published by hand for a test.
 - Each version this job publishes is labelled with its commit. `npx wrangler deployments list` shows them, newest last.
@@ -63,6 +63,5 @@ A setup code works once. To add another passkey, set `SETUP_CODE` to a new value
 
 - `src/store.ts`: the one Durable Object, with sign-in, sessions, saved routes and the kept station and travel answers.
 - `src/board.ts`, `src/routes.ts`: what each saved route shows.
-- `src/rides.ts`, `src/follow.ts`: the followed ride and its saved audits. An alarm reads the feed every 20 seconds while a ride runs.
-- `page/`, `public/`: the page. It holds no data. `public/rides.js` draws the ride and the audits.
+- `page/`, `public/`: the page. It holds no data.
 - `test/fixtures/`: made-up replies in the formats of WMATA's feeds, used by every test.
