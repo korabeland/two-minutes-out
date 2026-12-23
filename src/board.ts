@@ -189,8 +189,8 @@ const order = (min: string | null) => (min === 'BRD' ? -2 : min === 'ARR' ? -1 :
 
 function nextFor(network: Network, leg: Leg, route: SavedRoute, trains: Prediction[]): Coming[] {
   const here = network.codes(route.from);
-  const heading = trains
-    .filter((t) => here.includes(t.station))
+  const heading = network
+    .eachOnce(trains.filter((t) => here.includes(t.station)))
     .map((t) => ({ train: t, serves: network.serves(leg, t) }))
     .filter((t) => t.serves !== 'no');
   // Trains that end early are worth showing only when none goes all the way: the rider changes later.

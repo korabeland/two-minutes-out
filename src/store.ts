@@ -64,6 +64,10 @@ export class Store extends DurableObject<Env> {
       },
       (work) => ctx.waitUntil(work),
     );
+    // Earlier versions stored rides and fed them from a timer. Both go on the first wake after a publish.
+    // Never deleteAll(): sign-in and saved routes share this storage.
+    this.sql.exec('DROP TABLE IF EXISTS readings; DROP TABLE IF EXISTS rides;');
+    void ctx.storage.deleteAlarm();
     this.sql.exec(`
       CREATE TABLE IF NOT EXISTS passkeys (id TEXT PRIMARY KEY, public_key BLOB NOT NULL, counter INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS used_codes (hash TEXT PRIMARY KEY);

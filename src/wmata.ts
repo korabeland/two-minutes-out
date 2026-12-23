@@ -20,6 +20,8 @@ export interface Prediction {
   /** Minutes as WMATA sends them: a number, "ARR", "BRD", or null. */
   min: string | null;
   cars: string | null;
+  /** WMATA's "Group": a track, except where a line ends, where one train may be listed under both. */
+  platform: string | null;
 }
 export interface Incident {
   id: string;
@@ -129,6 +131,7 @@ export class Wmata {
       destinationName: blank(t.DestinationName) ?? blank(t.Destination),
       min: blank(t.Min),
       cars: blank(t.Car),
+      platform: blank(t.Group),
     }));
   }
 

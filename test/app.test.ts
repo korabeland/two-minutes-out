@@ -189,6 +189,36 @@ describe('saved routes', () => {
     expect(route.trains.map((t: any) => [t.line, t.destination, t.min, t.endsBefore])).toEqual([['GR', 'Opal Terrace', '14', null]]);
   });
 
+  // From a check of the live feed: routes from the end of a line showed each time twice, because WMATA can
+  // list one train waiting there under both platforms. Two trains that share a minute must both stay wherever
+  // the rows tell them apart.
+  it('show a train once where a line ends, though it is listed for both platforms', async () => {
+    await call('routes', 'POST', { from: 'K08', to: 'C01' });
+    const [route] = (await board()).routes;
+    expect(route.trains.map((t: any) => [t.line, t.destination, t.min])).toEqual([['OR', 'Glimmer Commons', '4']]);
+  });
+
+  it.each([
+    ['at one platform where a line ends', 'K08', [['1', '8'], ['1', '8']]],
+    ['of different lengths where a line ends', 'K08', [['1', '6'], ['2', '8']]],
+    ['on two tracks where the line runs on', 'K07', [['1', '8'], ['2', '8']]],
+  ])('show both trains that share a minute %s', async (_, from, trains) => {
+    await call('routes', 'POST', { from, to: 'C01' });
+    vi.stubGlobal('fetch', (url: string, init: RequestInit) =>
+      url.includes('/GetPrediction/')
+        ? Promise.resolve(
+            Response.json({
+              Trains: trains.map(([Group, Car]) => ({
+                LocationCode: from, Line: 'OR', DestinationName: 'Glimmer Commons', DestinationCode: 'D13', Min: '4', Car, Group,
+              })),
+            }),
+          )
+        : madeUpWmata(url, init),
+    );
+    const [route] = (await board()).routes;
+    expect(route.trains.map((t: any) => [t.min, t.cars])).toEqual(trains.map(([, cars]) => ['4', cars]));
+  });
+
   // The test data holds no Silver train to Rowan Commons at Glimmer Commons and no alert for Silver alone; both are written here.
   it('show the alerts of a train’s line even where its line list stops short of the route', async () => {
     await call('routes', 'POST', { from: 'D13', to: 'C01' });
@@ -380,5 +410,32 @@ describe('saved routes', () => {
       expect(shown.trains.map((t: any) => t.min)).toEqual(['14', '25', '46']);
       expect([shown.trips, shown.moving]).toEqual([[null, null, null], []]);
     });
+  });
+});
+
+// Intent: the ask to remove the stored rides and their timer, and nothing else.
+it('drops what the ride version stored, keeping sign-in and saved routes', async () => {
+  await signIn();
+  await call('routes', 'POST', { from: 'A03', to: 'B03' });
+  await runInDurableObject(store(), async (_, state) => {
+    // The ride version's tables, with a ride still running and its timer set.
+    state.storage.sql.exec(`
+      CREATE TABLE rides (id INTEGER PRIMARY KEY AUTOINCREMENT, status TEXT NOT NULL);
+      CREATE TABLE readings (ride INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (ride, at)) WITHOUT ROWID;
+      INSERT INTO rides (status) VALUES ('running');
+      INSERT INTO readings VALUES (1, 1);
+      INSERT OR REPLACE INTO passkeys VALUES ('owner-passkey', x'01', 0);
+    `);
+    await state.storage.setAlarm(Date.now() + 60_000);
+  });
+  await abortAllDurableObjects();
+
+  expect(((await (await call('routes')).json()) as any).routes).toHaveLength(1);
+  await runInDurableObject(store(), async (_, state) => {
+    const rows = (sql: string) => state.storage.sql.exec(sql).toArray();
+    expect(rows("SELECT name FROM sqlite_master WHERE name IN ('rides', 'readings')")).toEqual([]);
+    expect(rows('SELECT id FROM passkeys')).toEqual([{ id: 'owner-passkey' }]);
+    expect(await state.storage.getAlarm()).toBeNull();
+    state.storage.sql.exec('DELETE FROM passkeys');
   });
 });

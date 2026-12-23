@@ -11,7 +11,7 @@ Needs Node 24 and, for the browser journey, Google Chrome.
 | Install | `npm install` |
 | Test everything | `npm run check` (types, unit tests, browser journey) |
 | Run locally on made-up test data | `npx wrangler dev test/recorded-worker.ts --var WMATA_API_KEY:any --var SETUP_CODE:LOCAL` |
-| Publish | `npm run publish:app` |
+| Publish | Merge to `main` (see “Publishing”) |
 
 There is no separate build step. Before it runs or publishes, Wrangler runs `scripts/build.mjs`, which writes the libraries the page uses, `index.html` and the manifest into `public/`. Edit the sources in `page/`.
 
@@ -19,11 +19,28 @@ The app's displayed name is only in `app-name.json`. The WMATA wording and the w
 
 ## GitHub checks
 
-GitHub Actions runs `npm run check` on every pull request and on pushes to `main`, from `.github/workflows/checks.yml`. It runs on GitHub's free standard runner with read-only repository permissions and no secrets, so it uses the made-up test key and made-up replies in `test/fixtures/`. Pull requests from forks get the same checks with the same limits. The live Cloudflare publish is not part of these checks.
+GitHub Actions runs `npm run check` on every pull request and on pushes to `main`, from `.github/workflows/checks.yml`. It runs on GitHub's free standard runner with read-only repository permissions and no secrets, so it uses the made-up test key and made-up replies in `test/fixtures/`. Pull requests from forks get the same checks with the same limits.
+
+## Publishing
+
+Every push to `main` publishes the app by itself: once `npm run check` has passed on that commit, the `publish` job in the same workflow runs `npm run publish:app`. Nobody runs a command. If a check or the publish fails, the version already live stays up. Saved routes, sign-in and the Worker secrets are kept.
+
+- Only `main` publishes, and only from this public repository. A merge replaces whatever is live, including a branch someone published by hand for a test.
+- Each version this job publishes is labelled with its commit. `npx wrangler deployments list` shows them, newest last.
+- To publish by hand, for example while GitHub is down, run `npm run check` and then `npm run publish:app` from an up-to-date `main`.
+
+To go back to the previous version:
+
+1. In the Cloudflare dashboard, open Workers & Pages > `two-minutes-out` > Deployments, choose the three dots beside the version you want, then Rollback. Or run `npx wrangler rollback`, which goes back one version.
+2. Revert the bad change on `main`. Until then the next merge publishes it again.
+
+Going back changes the code, not the stored data. Cloudflare refuses to go back across a change to `migrations` in `wrangler.jsonc`; fix such a version by merging a new change. If a secret has changed since the version you choose, Wrangler names it and asks before going on. After going back, `npx wrangler secret put` is refused until `main` publishes again.
+
+GitHub holds one key for this, `CLOUDFLARE_API_TOKEN`, with the account's ID beside it, in the repository's `production` environment. GitHub gives that environment to `main` only, so a pull request cannot read it even if it edits the workflow. The key can change this one Worker and nothing else in Cloudflare. To replace it, make a new account API token limited to this Worker, save it in that environment, then delete the old token in Cloudflare.
 
 ## Secrets
 
-The published app reads two Worker secrets. Set each with `npx wrangler secret put NAME`, which takes the value on standard input.
+The published app reads two Worker secrets, which live only in Cloudflare and are never given to GitHub. Set each with `npx wrangler secret put NAME`, which takes the value on standard input.
 
 - `WMATA_API_KEY`: the owner's key from developer.wmata.com.
 - `SETUP_CODE`: a long random code that allows creating one passkey.
