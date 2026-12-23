@@ -13,6 +13,7 @@ const MESSAGES = {
   missing_key: 'The Metro data key is not set up yet, so there are no train times.',
   rejected_key: 'Metro refused the data key, so there are no train times.',
   unavailable: 'Metro’s data is not answering. The page will try again.',
+  unanswered: 'No answer, so that may not have been done. Check your signal and this page, then try again.',
   wrong_code: 'That setup code is wrong or already used.',
   passkey_refused: 'The passkey was not accepted. Try again.',
   unknown_passkey: 'This passkey no longer works here. Use a setup code to make a new one.',
@@ -79,6 +80,8 @@ function tell() {
 }
 
 async function api(path, method = 'GET', body) {
+  // The page repeats its reads by itself, but never what the person asked for, which may be done although no answer came.
+  const read = method === 'GET';
   let response;
   try {
     response = await fetch(`/api/${path}`, {
@@ -88,11 +91,11 @@ async function api(path, method = 'GET', body) {
       signal: AbortSignal.timeout(15_000),
     });
   } catch {
-    throw new Error('offline');
+    throw new Error(read ? 'offline' : 'unanswered');
   }
   const data = await response.json().catch(() => ({}));
   if (response.status === 401) showSignIn(true);
-  if (!response.ok) throw new Error(data.error ?? 'unavailable');
+  if (!response.ok) throw new Error(data.error ?? (read ? 'unavailable' : 'unanswered'));
   return data;
 }
 

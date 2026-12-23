@@ -509,6 +509,13 @@ try {
   await soundInAll(tablet.page, '19-remove-passkey');
   await question.getByRole('button', { name: 'Keep it' }).click();
   assert.equal(await tablet.page.locator('#passkeys li').count(), 2, 'nothing is removed before the answer');
+  // A removal that never got through is not sent again, so the lost phone keeps its access until the person asks again.
+  await tablet.page.route('**/api/auth/passkeys/*', (request) => request.abort());
+  await tablet.page.getByRole('button', { name: 'Remove passkey: Used on iPhone' }).click();
+  await question.getByRole('button', { name: 'Remove passkey' }).click();
+  await sees(tablet.page, 'may not have been done');
+  await soundInAll(tablet.page, '19-removal-unanswered');
+  await tablet.page.unroute('**/api/auth/passkeys/*');
   await tablet.page.getByRole('button', { name: 'Remove passkey: Used on iPhone' }).click();
   await question.getByRole('button', { name: 'Remove passkey' }).click();
   await tablet.page.locator('#devices li').nth(1).waitFor({ state: 'detached' });
