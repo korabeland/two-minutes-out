@@ -196,6 +196,10 @@ describe('saved routes', () => {
     await call('routes', 'POST', { from: 'K08', to: 'C01' });
     const [route] = (await board()).routes;
     expect(route.trains.map((t: any) => [t.line, t.destination, t.min])).toEqual([['OR', 'Glimmer Commons', '4']]);
+    // On its own screen the list holds `trains` and the map draws `moving`.
+    const { live } = (await (await call(`board?live=${route.id}`)).json()) as any;
+    const waiting = live.moving.filter((train: any) => train.calls.some(([at, seconds]: number[]) => at === 0 && seconds! <= 300));
+    expect([live.trains.length, waiting.length, live.trips]).toEqual([1, 1, [waiting[0]?.id]]);
   });
 
   it.each([

@@ -23,16 +23,20 @@ const SIGNS: Record<string, string> = {
   northgate: 'J03',
 };
 
+const alike = (train: (typeof predictions.Trains)[number]) => JSON.stringify({ ...train, Group: null });
+
 /** Joins each train's times at one station to its times at the next, as one train would show on the signs. */
 export function madeUpTrips(): MadeUpTrip[] {
   const trips: MadeUpTrip[] = [];
   for (const { LineCode, TrackNum, TrackCircuits } of standardRoutes.StandardRoutes) {
     if (TrackNum !== 1) continue;
-    const listed = TrackCircuits.flatMap((c) => (c.StationCode ? [c.StationCode] : []));
-    for (const places of [listed, [...listed].reverse()]) {
+    const stations = TrackCircuits.flatMap((c) => (c.StationCode ? [c.StationCode] : []));
+    for (const places of [stations, [...stations].reverse()]) {
       let running: { end: string; calls: [string, number][] }[] = [];
       for (const [i, station] of places.entries()) {
-        const due = predictions.Trains.flatMap((t) => {
+        // Where a run starts, a train waiting there may be listed under both platforms, and is still one trip.
+        const listed = predictions.Trains.filter((t, n, all) => i > 0 || all.findIndex((o) => alike(o) === alike(t)) === n);
+        const due = listed.flatMap((t) => {
           const end = t.DestinationCode ?? SIGNS[(t.DestinationName ?? '').toLowerCase().split(/[^a-z]|common/)[0]!];
           const minutes = Number(t.Min) || (t.Min === 'BRD' || t.Min === 'ARR' ? 0 : NaN);
           return t.LocationCode === station && t.Line === LineCode && end && places.indexOf(end) > i && minutes >= 0
