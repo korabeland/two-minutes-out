@@ -87,14 +87,23 @@ function serviceDays(now: number): string[] {
 const tripKey = (t: BusTrip) =>
   `${t.route}|${t.direction}|${String(Number(t.start.slice(0, 2)) % 24).padStart(2, '0')}${t.start.slice(2)}`;
 
-/** A stop's timetable, arranged for naming where each bus goes. */
+const endsHere = (row: BusScheduled) => row.headsign === '';
+
+/** A stop's timetable, arranged for naming where each bus goes and telling which end here. */
 class Timetable {
   private readonly trips = new Map<string, string>();
   private readonly seen = new Map<string, Map<string, number>>();
+  /** The rows of each trip, and of each bus and direction. */
+  private readonly calls = new Map<string, BusScheduled[]>();
 
   constructor(readonly rows: BusScheduled[]) {
     for (const row of rows) {
-      const headsign = recase(row.headsign);
+      for (const key of [tripKey(row), `${row.route}|${row.direction}`]) {
+        const calls = this.calls.get(key);
+        if (calls) calls.push(row);
+        else this.calls.set(key, [row]);
+      }
+      const headsign = recase(row.headsign ?? '');
       if (!headsign) continue;
       this.trips.set(tripKey(row), headsign);
       for (const key of [`${row.route}|${row.direction}`, row.route]) {
@@ -115,10 +124,25 @@ class Timetable {
     return this.trips.get(tripKey(trip)) ?? this.usual(trip.route, trip.direction)[0] ?? null;
   }
 
-  /** Such as South. */
+  /**
+   * Whether a live bus ends its trip at this stop, so nobody can board it. The timetable has to say so and the live
+   * feed to list no later stop: a bus is offered whenever either leaves it open.
+   */
+  ends(bus: BusArrival): boolean {
+    if (!bus.last) return false;
+    const own = this.calls.get(tripKey(bus));
+    // The timetable lacks some live trips. Such a bus ends here where every listed one of its direction does.
+    if (!own) return this.calls.get(`${bus.route}|${bus.direction}`)?.every(endsHere) ?? false;
+    // A loop calls here on its way and ends here, so its call is told by the nearest time.
+    const off = (row: BusScheduled) => Math.abs(instant(row.time) - bus.at);
+    return endsHere(own.reduce((nearest, row) => (off(row) < off(nearest) ? row : nearest)));
+  }
+
+  /** The direction of the buses that go on from here, such as South. */
   heading(): string | null {
     const counts = new Map<string, number>();
-    for (const { heading } of this.rows) if (heading) counts.set(heading, (counts.get(heading) ?? 0) + 1);
+    for (const row of this.rows)
+      if (row.heading && !endsHere(row)) counts.set(row.heading, (counts.get(row.heading) ?? 0) + 1);
     const most = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
     return most ? recase(most) : null;
   }
@@ -326,7 +350,7 @@ export class Buses {
     const second = Math.floor(now / 1000);
     const rows = heard.filter((a) => a.stop === stop && buses.includes(a.route));
     const live: Coming[] = rows
-      .filter((a) => a.assigned && !a.skipped && a.at >= second && a.at <= second + HORIZON)
+      .filter((a) => a.assigned && !a.skipped && a.at >= second && a.at <= second + HORIZON && !timetable?.ends(a))
       .sort((a, b) => a.at - b.at)
       .slice(0, SHOWN)
       .map((a) => ({
@@ -338,18 +362,18 @@ export class Buses {
     return { live, skipped: new Set(rows.filter((a) => a.skipped).map(tripKey)) };
   }
 
-  /** The next buses by the timetable, for when no live one is listed. A cancelled trip is left out. */
+  /** The next buses by the timetable, for when no live one is listed. A trip cancelled or ending here is left out. */
   private scheduled(timetable: Timetable, buses: string[], skipped: Set<string>, now: number): Coming[] {
     const second = Math.floor(now / 1000);
     return timetable.rows
-      .filter((row) => buses.includes(row.route) && !skipped.has(tripKey(row)))
+      .filter((row) => buses.includes(row.route) && !endsHere(row) && !skipped.has(tripKey(row)))
       .map((row) => ({ row, at: instant(row.time) }))
       .filter(({ at }) => at >= second)
       .sort((a, b) => a.at - b.at)
       .slice(0, SHOWN)
       .map(({ row, at }) => ({
         bus: row.route,
-        destination: recase(row.headsign) || null,
+        destination: recase(row.headsign ?? '') || null,
         at,
         min: Math.floor((at - second) / 60),
       }));

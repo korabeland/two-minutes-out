@@ -6,6 +6,7 @@ export const busStops = {
     { StopID: '9000001', Name: '14TH ST NW+PARK RD NW', Lat: 0, Lon: 0, Routes: ['D5X', 'D50', 'D50'] },
     { StopID: '9000002', Name: 'PARK RD NW+14TH ST NW', Lat: 0, Lon: 0, Routes: ['D50'] },
     { StopID: '9000003', Name: 'Cloud Ave+#3636', Lat: 0, Lon: 0, Routes: ['C99'] },
+    { StopID: '9000004', Name: 'CLOUD STATION + BUS BAY B', Lat: 0, Lon: 0, Routes: ['C10', 'C12'] },
     { StopID: '0', Name: 'Spare entry', Lat: 0, Lon: 0, Routes: [] },
     ...Array.from({ length: 20 }, (_, i) => ({
       StopID: String(9000100 + i),
@@ -17,20 +18,34 @@ export const busStops = {
   ],
 };
 
-/** Bus, direction number, trip start, time at the stop (both HH:MM, over 24 past midnight), destination, heading. */
-type Trip = [string, number, string, string, string, string];
+/** Bus, direction number, then the trip's start, time at the stop and end (HH:MM, over 24 past midnight), destination, heading. */
+type Trip = [string, number, string, string, string, string, string];
 
 const timetables: Record<string, Trip[]> = {
   '9000001': [
-    ['D50', 1, '00:10', '00:40', 'LEDROIT PARK', 'SOUTH'],
-    ['D50', 1, '11:45', '12:06', "L'ENFANT PLAZA", 'SOUTH'],
-    ['D50', 1, '12:00', '12:21', 'ARCHIVES', 'SOUTH'],
-    ['D50', 1, '12:15', '12:36', "L'ENFANT PLAZA", 'SOUTH'],
-    ['D50', 1, '12:30', '12:51', "L'ENFANT PLAZA", 'SOUTH'],
-    ['D50', 1, '23:50', '24:10', 'LEDROIT PARK', 'SOUTH'],
-    ['D5X', 1, '12:10', '12:28', 'MCPHERSON SQ', 'SOUTH'],
+    ['D50', 1, '00:10', '00:40', '01:02', 'LEDROIT PARK', 'SOUTH'],
+    ['D50', 1, '11:45', '12:06', '12:31', "L'ENFANT PLAZA", 'SOUTH'],
+    ['D50', 1, '12:00', '12:21', '12:40', 'ARCHIVES', 'SOUTH'],
+    ['D50', 1, '12:15', '12:36', '13:01', "L'ENFANT PLAZA", 'SOUTH'],
+    ['D50', 1, '12:30', '12:51', '13:16', "L'ENFANT PLAZA", 'SOUTH'],
+    ['D50', 1, '23:50', '24:10', '24:32', 'LEDROIT PARK', 'SOUTH'],
+    ['D5X', 1, '12:10', '12:28', '12:45', 'MCPHERSON SQ', 'SOUTH'],
   ],
-  '9000002': [['D50', 0, '11:50', '12:09', 'PETWORTH', 'NORTH']],
+  '9000002': [['D50', 0, '11:50', '12:09', '12:24', 'PETWORTH', 'NORTH']],
+  // A bay where C10 ends one way and starts the other. C12 is a loop: each trip calls here on its way and ends here.
+  '9000004': [
+    ['C10', 0, '11:20', '12:02', '12:02', 'CLOUD STATION', 'NORTH'],
+    ['C10', 0, '11:35', '12:17', '12:17', 'CLOUD STATION', 'NORTH'],
+    ['C10', 0, '11:50', '12:32', '12:32', 'CLOUD STATION', 'NORTH'],
+    ['C10', 0, '12:05', '12:47', '12:47', 'CLOUD STATION', 'NORTH'],
+    ['C10', 1, '12:10', '12:10', '12:52', 'HARBOR POINT', 'SOUTH'],
+    ['C10', 1, '12:25', '12:25', '13:07', 'HARBOR POINT', 'SOUTH'],
+    ['C10', 1, '12:40', '12:40', '13:22', 'HARBOR POINT', 'SOUTH'],
+    ['C12', 0, '11:55', '12:05', '12:22', 'ORCHARD LOOP', 'EAST'],
+    ['C12', 0, '11:55', '12:22', '12:22', 'ORCHARD LOOP', 'EAST'],
+    ['C12', 0, '12:25', '12:35', '12:52', 'ORCHARD LOOP', 'EAST'],
+    ['C12', 0, '12:25', '12:52', '12:52', 'ORCHARD LOOP', 'EAST'],
+  ],
 };
 
 export function busSchedule(stop: string, date: string) {
@@ -40,12 +55,12 @@ export function busSchedule(stop: string, date: string) {
   };
   return {
     Stop: { StopID: stop },
-    ScheduleArrivals: (timetables[stop] ?? []).map(([RouteID, direction, start, at, TripHeadsign, heading]) => ({
+    ScheduleArrivals: (timetables[stop] ?? []).map(([RouteID, direction, start, at, end, TripHeadsign, heading]) => ({
       RouteID,
       DirectionNum: String(direction),
       StartTime: clock(start),
       ScheduleTime: clock(at),
-      EndTime: clock(at),
+      EndTime: clock(end),
       TripHeadsign,
       TripDirectionText: heading,
       TripID: `${RouteID}-${start}`,
@@ -64,6 +79,10 @@ export interface Arrival {
   skipped?: boolean;
   cancelled?: boolean;
   noVehicle?: boolean;
+  /** No later stop is listed: the trip ends here, or its next stop is further ahead than the feed looks. */
+  last?: boolean;
+  /** When a loop's bus is here once more, where its trip ends. */
+  again?: number;
 }
 
 type Field = [number, number | string | Field[]];
@@ -103,6 +122,8 @@ export function busFeed(time: number, arrivals: Arrival[]): Uint8Array<ArrayBuff
       [2, [[4, '8000000'], [2, [[2, time + 30]]]]],
       [2, stop],
     ];
+    if (!a.last) update.push([2, [[4, '8000001'], [2, [[2, (a.at ?? time) + 60]]]]]);
+    if (a.again) update.push([2, [[4, a.stop], [2, [[2, a.again]]]]]);
     if (!a.noVehicle) update.push([3, [[1, String(100 + i)]]]);
     return [2, [[1, String(i)], [3, update]]];
   });
