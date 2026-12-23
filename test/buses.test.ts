@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { recase, stopName } from '../src/bus-names';
 import { SESSION_LIFE, type Env } from '../src/store';
 import { busFeed, type Arrival } from './bus-data';
+import stations from './fixtures/stations.json';
 import { madeUpWmata } from './recorded';
 
 const ORIGIN = 'https://metro.example';
@@ -272,6 +273,41 @@ describe('reading WMATA', () => {
     await abortAllDurableObjects();
     await buses();
     expect(reads(SCHEDULE)).toBe(2);
+  });
+
+  it('keeps the fullest page load within the free plan’s 50 outside requests, and reads the rest next time', async () => {
+    // 20 routes with their own travel times, 20 stops, nothing kept, and two timetable days: after midnight.
+    at(Date.parse('2026-12-24T00:05:00-05:00'));
+    for (let i = 0; i < 20; i++) await save(String(9000100 + i), ['C99']);
+    await runInDurableObject(store(), (_, state) => {
+      const codes = stations.Stations.map((s) => s.Code);
+      for (let i = 0; i < 20; i++)
+        state.storage.sql.exec(
+          "INSERT INTO routes (from_code, to_code, from_name, to_name) VALUES (?, ?, 'a', 'b')",
+          codes[i]!,
+          codes[i + 30]!,
+        );
+      state.storage.sql.exec('DELETE FROM kept');
+    });
+    await abortAllDurableObjects();
+    asked = [];
+    expect((await call('board')).status).toBe(200);
+    expect(asked.length).toBeLessThanOrEqual(50);
+    expect(reads('/Rail.svc/json/jSrcStationToDstStationInfo')).toBe(20);
+    expect(reads(SCHEDULE)).toBe(20);
+    at(Date.parse('2026-12-24T00:05:20-05:00'));
+    const { stops } = await buses();
+    expect(reads(SCHEDULE)).toBe(40);
+    expect(stops.every((s: any) => s.timetable)).toBe(true);
+  });
+
+  it('reads nothing about buses for a route’s own screen', async () => {
+    await call('routes', 'POST', { from: 'A01', to: 'C15' });
+    await save('9000001', ['D50']);
+    const { routes } = (await call('routes')).body;
+    asked = [];
+    expect((await call(`board?live=${routes[0].id}`)).body.buses).toBeUndefined();
+    expect(asked.filter((url) => /bus/i.test(url.pathname))).toEqual([]);
   });
 
   it('reads no bus feed for a board without saved stops', async () => {

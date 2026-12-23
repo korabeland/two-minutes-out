@@ -38,6 +38,11 @@ const WAIT = 3_000;
 /** WMATA allows 10 requests a second, and a first look can need a timetable for every saved stop. */
 const SPACING = 110;
 const SHOWN = 6;
+/**
+ * The free plan allows a request 50 outside reads. A board asks WMATA for up to 25 for the trains, the stop list
+ * and the live feed, so it reads at most this many timetables; the next look reads the rest.
+ */
+const TIMETABLES_PER_BOARD = 20;
 /** Before this Eastern hour, buses of the previous day's timetable are still running. */
 const NIGHT_ENDS = 4;
 
@@ -113,6 +118,11 @@ class Timetable {
     const most = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
     return most ? recase(most) : null;
   }
+}
+
+/** How many more timetables a request may ask WMATA for. */
+interface Budget {
+  left: number;
 }
 
 interface Entry {
@@ -216,7 +226,7 @@ export class Buses {
    * One stop's timetable for one day, or null when it cannot be read. Only a saved stop's is written to
    * storage; one looked at while adding stays in memory, so storage never says where someone has looked.
    */
-  private timetable(stop: string, date: string, now: number, saved: boolean): Promise<Timetable | null> {
+  private timetable(stop: string, date: string, now: number, saved: boolean, budget: Budget): Promise<Timetable | null> {
     const key = `bus-times:${stop}:${date}`;
     let entry = this.timetables.get(key);
     if (!entry) {
@@ -225,6 +235,8 @@ export class Buses {
     }
     // A failed read is tried again after a while, not by every request.
     if (!entry || now - entry.at >= FEED_FOR) {
+      if (budget.left <= 0) return Promise.resolve(null);
+      budget.left--;
       const read: Entry = {
         at: now,
         stored: false,
@@ -259,9 +271,15 @@ export class Buses {
   }
 
   /** The stop's timetable over the days that matter now. */
-  private async day(stop: string, now: number, saved: boolean, wait: number): Promise<Timetable | null> {
+  private async day(
+    stop: string,
+    now: number,
+    saved: boolean,
+    wait: number,
+    budget: Budget = { left: Infinity },
+  ): Promise<Timetable | null> {
     const days = serviceDays(now);
-    const read = await within(Promise.all(days.map((date) => this.timetable(stop, date, now, saved))), wait);
+    const read = await within(Promise.all(days.map((date) => this.timetable(stop, date, now, saved, budget))), wait);
     // Today's is the one that must be there; after midnight yesterday's only adds the late buses.
     const today = read?.at(-1);
     if (!today) return null;
@@ -340,13 +358,14 @@ export class Buses {
         this.stops(now).catch(() => null),
         WAIT,
       );
+      const budget = { left: TIMETABLES_PER_BOARD };
       const [failed, known, timetables] = await Promise.all([
         within(
           this.live(now).then((error) => ({ error })),
           WAIT,
         ),
         list,
-        Promise.all(saved.map((s) => this.day(s.stop, now, true, WAIT))),
+        Promise.all(saved.map((s) => this.day(s.stop, now, true, WAIT, budget))),
       ]);
       const unread = failed ? (failed.error?.reason ?? null) : ('unavailable' as const);
       const heard = this.heard(saved.map((s) => s.stop));
