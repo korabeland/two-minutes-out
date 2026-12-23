@@ -1,13 +1,14 @@
 name: Checks
 
-# Runs the same gate as `npm run check` on every pull request and on main.
+# Runs the same gate as `npm run check` on every pull request and on main, then
+# publishes main to Cloudflare once that gate has passed.
 # A pull request from a fork gets a read-only token and no repository secrets.
 on:
   pull_request:
   push:
     branches: [main]
 
-# Only the token's read access to the repository is needed; nothing here writes.
+# Only the token's read access is needed; nothing here writes to the repository.
 permissions:
   contents: read
 
@@ -35,10 +36,12 @@ jobs:
     # The Cloudflare key is kept in this environment, which GitHub opens to main
     # only. The `if` above is no protection: a pull request can edit this file.
     environment: production
-    # A newer publish waits for the running one, so an upload is never cut off.
+    # One publish runs at a time and the rest wait. Without `queue: max` GitHub
+    # keeps only the last to arrive, so an old run started again would cancel the
+    # newest commit's.
     concurrency:
       group: publish
-      cancel-in-progress: false
+      queue: max
     # Naming bash turns on pipefail. Without it a failed command before a pipe
     # passes, so a refused publish would read as done.
     defaults:
