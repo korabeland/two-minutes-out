@@ -1,4 +1,5 @@
 import { age, delayAfter } from './refresh.js';
+import * as rides from './rides.js';
 
 const { startAuthentication, startRegistration } = window.SimpleWebAuthnBrowser;
 const $ = (id) => document.getElementById(id);
@@ -13,6 +14,8 @@ const MESSAGES = {
   same_station: 'Pick two different stations.',
   too_many_routes: 'Delete a route before saving another.',
   cancelled: 'Sign-in was cancelled.',
+  no_train: 'Metro’s live data does not show that train. Try another one.',
+  ride_running: 'A ride is already being followed. Stop it first.',
 };
 
 let failures = 0;
@@ -59,6 +62,7 @@ function showSignIn(hasPasskey) {
   clearTimeout(timer);
   readAt = null;
   $('routes').replaceChildren();
+  rides.clear();
   $('app').hidden = true;
   $('signin').hidden = false;
   $('login').hidden = !hasPasskey;
@@ -100,6 +104,7 @@ function routeCard(route) {
     const cars = train.cars ? `, ${train.cars} cars` : '';
     const short = train.endsBefore ? `, ends before ${train.endsBefore}` : '';
     row.append(element('span', `${where}${cars}${short}${train.sure ? '' : ' (check the sign)'}`), element('strong', minutes(train.min)));
+    row.append(rides.rideButton(route.id, train));
     list.append(row);
   }
   if (!route.trains.length) list.append(element('li', 'No trains listed right now.'));
@@ -147,6 +152,8 @@ async function refresh() {
   if (!signedIn || document.visibilityState !== 'visible') return;
   try {
     routes = (await api('routes')).routes;
+    // Read first, so the ride still shows when Metro's data cannot be read.
+    await rides.refresh();
     if (!stationsLoaded) await loadStations();
     const board = await api('board');
     // A page signed out while this was in flight must not repaint or reschedule.
@@ -242,6 +249,7 @@ document.addEventListener('visibilitychange', () => {
   clearTimeout(timer);
   if (document.visibilityState === 'visible') signedIn ? refresh() : start();
 });
+rides.setUp({ api, attempt, element });
 window.addEventListener('online', () => (signedIn ? refresh() : start()));
 window.addEventListener('offline', () => say('offline'));
 setInterval(showAge, 1000);

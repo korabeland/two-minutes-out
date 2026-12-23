@@ -21,6 +21,11 @@ describe('the real-time rail feeds', () => {
     ]);
   });
 
+  it('give the time WMATA made the trip updates', async () => {
+    const feed = new Wmata('test-metro-key', async () => new Response(tripUpdates));
+    expect((await feed.tripFeed()).at).toBe(1797933618);
+  });
+
   it('give each vehicle its trip, station and time', () => {
     const vehicles = parseVehiclePositions(new Uint8Array(vehiclePositions));
     expect(vehicles).toHaveLength(74);

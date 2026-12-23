@@ -46,5 +46,6 @@ A setup code works once. To add another passkey, set `SETUP_CODE` to a new value
 
 - `src/store.ts`: the one Durable Object, with sign-in, sessions, saved routes and the kept station and travel answers.
 - `src/board.ts`, `src/routes.ts`: what each saved route shows.
-- `page/`, `public/`: the page. It holds no data.
+- `src/rides.ts`, `src/follow.ts`: the followed ride and its saved audits. An alarm reads the feed every 20 seconds while a ride runs.
+- `page/`, `public/`: the page. It holds no data. `public/rides.js` draws the ride and the audits.
 - `test/fixtures/`: made-up replies in the formats of WMATA's feeds, used by every test.

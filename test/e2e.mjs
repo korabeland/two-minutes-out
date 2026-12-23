@@ -1,6 +1,7 @@
 // Intent: the ask that passkey sign-in works with a one-time setup code, routes survive a
 // republish and match on a second device, a stranger gets no page data, a missing key and no
-// signal each show a plain message, and the key is never sent to the browser.
+// signal each show a plain message, and the key is never sent to the browser. And the ask that a
+// tapped train is followed with the page closed, and its audit corrected, exported and deleted.
 // Runs the Worker locally on made-up test responses, in Chrome with a virtual passkey device.
 // Set E2E_SHOTS to a folder to keep screenshots.
 import assert from 'node:assert/strict';
@@ -119,6 +120,46 @@ try {
 
   await phone.page.reload();
   await sees(phone.page, 'Prairie Fields to Basalt Point');
+
+  // A ride: tap a train, come back to the page, stop it, then correct, export and delete the audit.
+  await phone.page.locator('li', { hasText: 'Red to Oak Gate, 8 cars' }).first().getByRole('button', { name: 'Ride' }).click();
+  await sees(phone.page, 'Red train 901, 8 cars');
+  await phone.page.goto('about:blank');
+  await phone.page.goto(origin);
+  const riding = phone.page.locator('#riding');
+  await riding.getByText('Prairie Fields to Cedar Row').waitFor();
+  await riding.getByText(/Last reading \d+ seconds? ago/).waitFor();
+  await shot(phone.page, '10-riding');
+  await riding.getByRole('button', { name: 'Stop ride' }).click();
+  const audits = phone.page.locator('#audits');
+  await audits.getByText('You stopped the ride before it arrived.').waitFor();
+  await audits.getByText('Incomplete', { exact: true }).waitFor();
+  assert.equal(await riding.locator('article').count(), 0);
+  await shot(phone.page, '11-stopped');
+
+  await audits.getByText('Correct', { exact: true }).click();
+  const promised = await audits.getByLabel('Promised arrival').inputValue();
+  const fiveLater = await phone.page.evaluate((value) => {
+    const later = new Date(new Date(value).getTime() + 5 * 60_000);
+    return new Date(later.getTime() - later.getTimezoneOffset() * 60_000).toISOString().slice(0, 19);
+  }, promised);
+  await audits.getByLabel('Actual arrival').fill(fiveLater);
+  await shot(phone.page, '12-correcting');
+  await audits.getByRole('button', { name: 'Save correction' }).click();
+  await audits.getByText('5 min late').waitFor();
+  await shot(phone.page, '13-corrected');
+
+  const [download] = await Promise.all([
+    phone.page.waitForEvent('download'),
+    audits.getByRole('link', { name: 'Export as spreadsheet (CSV)' }).click(),
+  ]);
+  const rows = readFileSync(await download.path(), 'utf8').trimEnd().split('\r\n');
+  assert.equal(rows.length, 2, 'one row per ride');
+  assert.match(rows[1], /,Prairie Fields,Cedar Row,RD,901,8,arrived,.*,5$/);
+
+  phone.page.once('dialog', (dialog) => dialog.accept());
+  await audits.getByRole('button', { name: 'Delete audit' }).click();
+  await audits.locator('article').waitFor({ state: 'detached' });
 
   // A republish: the Worker restarts over the same stored data.
   await stop();

@@ -113,8 +113,14 @@ export class Network {
     return legs;
   }
 
+  /** The place a destination sign means, or null when it cannot be told. */
+  sign(train: { line: string | null; destinationName: string | null }): string | null {
+    const mine = this.lines.filter((l) => !train.line || l.line === train.line);
+    return this.destination({ ...train, destinationCode: null }, mine.flatMap((l) => l.places));
+  }
+
   /** The place a destination sign such as "NewCrlton" means on a line, if it can be told. */
-  private destination(train: Prediction, places: string[]): string | null {
+  private destination(train: Pick<Prediction, 'line' | 'destinationCode' | 'destinationName'>, places: string[]): string | null {
     if (train.destinationCode) return this.place(train.destinationCode);
     const sign = letters(train.destinationName ?? '');
     if (!sign) return null;
