@@ -145,6 +145,8 @@ function showSignIn(hasPasskey) {
   $('set-up').hidden = hasPasskey && !wantsCode;
   $('sign-in').hidden = !$('set-up').hidden;
   if (already) return;
+  // Opened at its top, where what ended the sign-in must be told too.
+  answers = landing.querySelector('.lp-note');
   scrolled = 0;
   window.scrollTo(0, 0);
 }
