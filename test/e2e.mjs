@@ -517,16 +517,6 @@ try {
   await tablet.page.keyboard.down('Enter');
   await tablet.page.keyboard.up('Enter');
   await question.getByRole('button', { name: 'Keep it' }).click();
-  // On the smallest phone the largest text makes the question taller than the screen. Opened on its last button, it hid
-  // its own heading.
-  await tablet.page.setViewportSize({ width: 320, height: 568 });
-  await tablet.page.evaluate(() => (document.documentElement.style.fontSize = '34px'));
-  await tablet.page.getByRole('button', { name: 'Remove passkey: Used on iPhone' }).click();
-  await question.waitFor();
-  assert.ok(await question.evaluate((sheet) => sheet.querySelector('h2').getBoundingClientRect().top >= sheet.getBoundingClientRect().top), 'the question opens on its heading');
-  await soundInAll(tablet.page, '19-narrow-remove-passkey');
-  await question.getByRole('button', { name: 'Keep it' }).click();
-  await tablet.page.setViewportSize({ width: 390, height: 844 });
   // A removal that never got through is not sent again, so the lost phone keeps its access until the person asks again.
   await tablet.page.route('**/api/auth/passkeys/*', (request) => request.abort());
   await tablet.page.getByRole('button', { name: 'Remove passkey: Used on iPhone' }).click();
@@ -544,9 +534,15 @@ try {
   await sees(phone.page, 'This passkey no longer works here. Use a setup code to make a new one.');
   await soundInAll(phone.page, '21-passkey-refused');
 
-  // The passkey in hand may be the lost phone's too, when iCloud shares it.
+  // The passkey in hand may be the lost phone's too, when iCloud shares it. On the smallest phone the largest text makes
+  // this question taller than the screen. Opened on its last button, it hid its own heading.
+  await tablet.page.setViewportSize({ width: 320, height: 568 });
+  await tablet.page.evaluate(() => (document.documentElement.style.fontSize = '34px'));
   await tablet.page.getByRole('button', { name: 'Remove passkey: Used on iPad' }).click();
   await question.getByText('This device uses it too. It stays signed in now, but signing in here again will need a new setup code.').waitFor();
+  assert.ok(await question.evaluate((sheet) => sheet.querySelector('h2').getBoundingClientRect().top >= sheet.getBoundingClientRect().top), 'the question opens on its heading');
+  await soundInAll(tablet.page, '22-narrow-remove-own-passkey');
+  await tablet.page.setViewportSize({ width: 390, height: 844 });
   await soundInAll(tablet.page, '22-remove-own-passkey');
   await question.getByRole('button', { name: 'Remove passkey' }).click();
   await sees(tablet.page, 'There are none left. The next sign-in needs a new setup code.');
