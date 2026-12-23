@@ -172,15 +172,6 @@ export class Wmata {
     return parseTripUpdates(new Uint8Array(await response.arrayBuffer()));
   }
 
-  /** The trip updates with the time WMATA made them, in Unix seconds. */
-  async tripFeed(): Promise<{ at: number; trips: TripUpdate[] }> {
-    const response = await this.get('gtfs/rail-gtfsrt-tripupdates.pb');
-    const data = new Uint8Array(await response.arrayBuffer());
-    const at = one(sub(fields(data), 1), 3)?.int;
-    if (!at) throw new WmataError('unavailable');
-    return { at, trips: parseTripUpdates(data) };
-  }
-
   async vehiclePositions(): Promise<VehiclePosition[]> {
     const response = await this.get('gtfs/rail-gtfsrt-vehiclepositions.pb');
     return parseVehiclePositions(new Uint8Array(await response.arrayBuffer()));

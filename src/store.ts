@@ -1,6 +1,6 @@
-// The one Durable Object: passkeys, sessions, saved routes, rides and the cache of WMATA reads.
-// Its alarm follows a running ride. Sign-in runs here because a Durable Object is allowed far
-// more computing per request than the free plan's Worker.
+// The one Durable Object: passkeys, sessions, saved routes and the cache of WMATA reads.
+// Sign-in runs here because a Durable Object is allowed far more computing per request than
+// the free plan's Worker.
 import {
   generateAuthenticationOptions,
   generateRegistrationOptions,
@@ -12,7 +12,6 @@ import {
 import { DurableObject } from 'cloudflare:workers';
 import { name as appName } from '../app-name.json';
 import { Board, type SavedRoute } from './board';
-import { Rides } from './rides';
 import { Wmata, WmataError } from './wmata';
 
 export interface Env {
@@ -46,12 +45,10 @@ const cookieHeader = (value: string, life: number) =>
 export class Store extends DurableObject<Env> {
   private readonly sql: SqlStorage;
   private readonly board: Board;
-  private readonly rides: Rides;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
-    this.rides = new Rides(ctx.storage, () => new Wmata(this.env.WMATA_API_KEY));
     this.board = new Board(
       () => new Wmata(this.env.WMATA_API_KEY),
       {
@@ -66,6 +63,10 @@ export class Store extends DurableObject<Env> {
       },
       (work) => ctx.waitUntil(work),
     );
+    // Earlier versions stored rides and fed them from a timer. Both go on the first wake after a publish.
+    // Never deleteAll(): sign-in and saved routes share this storage.
+    this.sql.exec('DROP TABLE IF EXISTS readings; DROP TABLE IF EXISTS rides;');
+    void ctx.storage.deleteAlarm();
     this.sql.exec(`
       CREATE TABLE IF NOT EXISTS passkeys (id TEXT PRIMARY KEY, public_key BLOB NOT NULL, counter INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS used_codes (hash TEXT PRIMARY KEY);
@@ -77,10 +78,6 @@ export class Store extends DurableObject<Env> {
     `);
   }
 
-  override async alarm(): Promise<void> {
-    await this.rides.tick();
-  }
-
   override async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     const action = `${request.method} ${url.pathname}`;
@@ -89,7 +86,7 @@ export class Store extends DurableObject<Env> {
     if (request.method !== 'GET' && request.headers.get('origin') !== url.origin) return fail('wrong_origin', 403);
 
     let body: any = {};
-    if (request.method === 'POST' || request.method === 'PATCH') {
+    if (request.method === 'POST') {
       try {
         body = (await request.json()) ?? {};
       } catch {
@@ -132,19 +129,7 @@ export class Store extends DurableObject<Env> {
       this.sql.exec('DELETE FROM routes WHERE id = ?', Number(remove[1]));
       return json({ routes: this.routes() });
     }
-    if (action === 'GET /api/rides') return json({ rides: await this.rides.list() });
-    if (action === 'GET /api/rides.csv')
-      return new Response(this.rides.csv(), {
-        headers: {
-          'cache-control': 'no-store',
-          'content-type': 'text/csv; charset=utf-8',
-          'content-disposition': 'attachment; filename="ride-audits.csv"',
-        },
-      });
-    const ride = /^(GET|POST|PATCH|DELETE) \/api\/rides\/(\d+)(\/log|\/stop)?$/.exec(action);
-    if (ride) return this.oneRide(`${ride[1]} ${ride[3] ?? ''}`.trim(), Number(ride[2]), body);
     try {
-      if (action === 'POST /api/rides') return await this.startRide(body, now);
       if (action === 'GET /api/stations') return json({ stations: await this.board.stationList(now) });
       if (action === 'GET /api/board') return json(await this.board.board(this.routes(), now));
       if (action === 'POST /api/routes') return await this.addRoute(body, now);
@@ -153,33 +138,6 @@ export class Store extends DurableObject<Env> {
       throw error;
     }
     return fail('not_found', 404);
-  }
-
-  private async oneRide(action: string, id: number, body: any): Promise<Response> {
-    if (action === 'GET /log') return json({ readings: this.rides.log(id) });
-    if (action === 'POST /stop') {
-      if (!(await this.rides.stop(id))) return fail('not_found', 404);
-    } else if (action === 'PATCH') {
-      const result = this.rides.correct(id, body);
-      if (result !== 'corrected') return fail(result, result === 'not_found' ? 404 : 400);
-    } else if (action === 'DELETE') {
-      const result = this.rides.delete(id);
-      if (result !== 'deleted') return fail(result, 409);
-    } else return fail('not_found', 404);
-    return json({ rides: await this.rides.list() });
-  }
-
-  private async startRide(body: any, now: number): Promise<Response> {
-    const route = this.routes().find((r) => r.id === body.route);
-    const given = [body.line, body.destination, body.min, body.cars];
-    if (!route || !given.every((v) => v === null || (typeof v === 'string' && v.length <= 60)))
-      return fail('bad_request', 400);
-    const network = await this.board.network(now);
-    const leg = network.legs(route.from, route.to)?.[0];
-    if (!leg) return fail('no_way', 400);
-    const result = await this.rides.start(network, leg, { from: network.name(route.from) }, body);
-    if (result !== 'started') return fail(result, 409);
-    return json({ rides: await this.rides.list() });
   }
 
   // Names are stored too, so the list still reads when Metro cannot be reached.

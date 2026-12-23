@@ -1,11 +1,30 @@
 // Intent: the ask that saved routes show their next trains, delays and elevator outages,
 // that a stranger gets no page data, that a sign-in lasts at least 30 days, that a missing key
 // shows its own message, and that the key never reaches the browser.
-import { abortAllDurableObjects, runInDurableObject } from 'cloudflare:test';
+import { abortAllDurableObjects, env, runInDurableObject, SELF } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SESSION_LIFE, type Env } from '../src/store';
 import { madeUpWmata } from './recorded';
-import { call, ORIGIN, SESSION, signIn, store } from './session';
+
+const ORIGIN = 'https://metro.example';
+const TOKEN = 'ab'.repeat(32);
+const bindings = env as unknown as Env;
+const store = () => bindings.STORE.get(bindings.STORE.idFromName('owner'));
+
+async function signIn() {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(TOKEN));
+  const hash = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  await runInDurableObject(store(), (_, state) => {
+    state.storage.sql.exec('INSERT OR REPLACE INTO sessions VALUES (?, ?)', hash, Date.now() + SESSION_LIFE);
+  });
+}
+
+const call = (path: string, method = 'GET', body?: unknown, headers: Record<string, string> = {}) =>
+  SELF.fetch(`${ORIGIN}/api/${path}`, {
+    method,
+    body: body === undefined ? undefined : JSON.stringify(body),
+    headers: { origin: ORIGIN, cookie: `__Host-session=${TOKEN}`, ...headers },
+  });
 
 beforeEach(async () => {
   vi.stubGlobal('fetch', madeUpWmata);
@@ -27,15 +46,8 @@ describe('a stranger', () => {
     ['GET', 'board'],
     ['POST', 'routes'],
     ['DELETE', 'routes/1'],
-    ['GET', 'rides'],
-    ['POST', 'rides'],
-    ['GET', 'rides.csv'],
-    ['GET', 'rides/1/log'],
-    ['POST', 'rides/1/stop'],
-    ['PATCH', 'rides/1'],
-    ['DELETE', 'rides/1'],
   ])('is refused %s %s', async (method, path) => {
-    const response = await call(path, method, method === 'GET' || method === 'DELETE' ? undefined : { from: 'A03', to: 'B03' }, { cookie: '' });
+    const response = await call(path, method, method === 'POST' ? { from: 'A03', to: 'B03' } : undefined, { cookie: '' });
     expect(response.status).toBe(401);
     expect(await response.json()).toEqual({ error: 'signed_out' });
   });
@@ -137,7 +149,7 @@ describe('saved routes', () => {
       const key = environment.WMATA_API_KEY;
       environment.WMATA_API_KEY = undefined;
       try {
-        const headers = { cookie: SESSION };
+        const headers = { cookie: `__Host-session=${TOKEN}` };
         const missing = await instance.fetch(new Request(`${ORIGIN}/api/board`, { headers }));
         expect(await missing.json()).toEqual({ error: 'missing_key' });
         const listed = await instance.fetch(new Request(`${ORIGIN}/api/routes`, { headers }));
@@ -258,5 +270,32 @@ describe('saved routes', () => {
       return madeUpWmata(url, init);
     });
     expect((await board()).ageSeconds).toBe(10);
+  });
+});
+
+// Intent: the ask to remove the stored rides and their timer, and nothing else.
+it('drops what the ride version stored, keeping sign-in and saved routes', async () => {
+  await signIn();
+  await call('routes', 'POST', { from: 'A03', to: 'B03' });
+  await runInDurableObject(store(), async (_, state) => {
+    // The ride version's tables, with a ride still running and its timer set.
+    state.storage.sql.exec(`
+      CREATE TABLE rides (id INTEGER PRIMARY KEY AUTOINCREMENT, status TEXT NOT NULL);
+      CREATE TABLE readings (ride INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (ride, at)) WITHOUT ROWID;
+      INSERT INTO rides (status) VALUES ('running');
+      INSERT INTO readings VALUES (1, 1);
+      INSERT OR REPLACE INTO passkeys VALUES ('owner-passkey', x'01', 0);
+    `);
+    await state.storage.setAlarm(Date.now() + 60_000);
+  });
+  await abortAllDurableObjects();
+
+  expect(((await (await call('routes')).json()) as any).routes).toHaveLength(1);
+  await runInDurableObject(store(), async (_, state) => {
+    const rows = (sql: string) => state.storage.sql.exec(sql).toArray();
+    expect(rows("SELECT name FROM sqlite_master WHERE name IN ('rides', 'readings')")).toEqual([]);
+    expect(rows('SELECT id FROM passkeys')).toEqual([{ id: 'owner-passkey' }]);
+    expect(await state.storage.getAlarm()).toBeNull();
+    state.storage.sql.exec('DELETE FROM passkeys');
   });
 });
