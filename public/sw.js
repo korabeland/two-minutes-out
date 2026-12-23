@@ -1,9 +1,32 @@
 // Keeps the empty page openable with no signal, so it can say so. Data under /api is never stored.
-const CACHE = 'shell-v1';
-const SHELL = ['/', '/style.css', '/app.js', '/refresh.js', '/vendor/simplewebauthn.js', '/manifest.webmanifest', '/icon-180.png'];
+const CACHE = 'shell-v2';
+const SHELL = [
+  '/',
+  '/line.css',
+  '/style.css',
+  '/add.js',
+  '/app.js',
+  '/line.js',
+  '/refresh.js',
+  '/screens.js',
+  '/trains.js',
+  '/words.js',
+  '/vendor/basecoat.css',
+  '/vendor/basecoat.js',
+  '/vendor/combobox.js',
+  '/vendor/simplewebauthn.js',
+  '/manifest.webmanifest',
+  '/icon-180.png',
+];
 
 self.addEventListener('install', (event) => {
+  self.skipWaiting();
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)));
+});
+
+// A page stored under an earlier name would otherwise still be found first, and open without its new files.
+self.addEventListener('activate', (event) => {
+  event.waitUntil(caches.keys().then((names) => Promise.all(names.filter((name) => name !== CACHE).map((name) => caches.delete(name)))));
 });
 
 /** A weak signal can leave a request unanswered for a long time; the stored page is shown after this. */

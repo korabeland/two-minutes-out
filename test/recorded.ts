@@ -6,6 +6,7 @@ import predictions from './fixtures/predictions.json';
 import standardRoutes from './fixtures/standard-routes.json';
 import stations from './fixtures/stations.json';
 import travel from './fixtures/travel-a01-c15.json';
+import { madeUpTrips, tripFeed } from './trips';
 
 export async function madeUpWmata(url: string, init: RequestInit = {}): Promise<Response> {
   const { pathname, searchParams } = new URL(url);
@@ -18,6 +19,7 @@ export async function madeUpWmata(url: string, init: RequestInit = {}): Promise<
     const known = searchParams.get('FromStationCode') === 'A01' && searchParams.get('ToStationCode') === 'C15';
     return Response.json(known ? travel : { StationToStationInfos: [] });
   }
+  if (pathname === '/gtfs/rail-gtfsrt-tripupdates.pb') return new Response(tripFeed(madeUpTrips(), Date.now()));
   const next = /^\/StationPrediction\.svc\/json\/GetPrediction\/(.+)$/.exec(pathname);
   if (next) {
     const codes = next[1]!.split(',');

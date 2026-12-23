@@ -33,6 +33,7 @@ const MAX_STOPS = 20;
 /** Bounds the timetables one request may read. */
 const MAX_SIDES = 20;
 const MAX_STOP_NAME = 18;
+const MAX_NAME = 40;
 const COOKIE = '__Host-session';
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
@@ -90,6 +91,9 @@ export class Store extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS stops (stop TEXT PRIMARY KEY, buses TEXT NOT NULL, name TEXT NOT NULL,
         after_route INTEGER NOT NULL);
     `);
+    // Routes saved before they could be named are in a table without the column.
+    if (!this.sql.exec("SELECT 1 FROM pragma_table_info('routes') WHERE name = 'name'").toArray().length)
+      this.sql.exec('ALTER TABLE routes ADD COLUMN name TEXT');
   }
 
   override async fetch(request: Request): Promise<Response> {
@@ -155,7 +159,17 @@ export class Store extends DurableObject<Env> {
       if (action === 'GET /api/bus/corner') return await this.corner(url, now);
       if (action === 'POST /api/bus/saved') return await this.saveStop(body, now);
       if (action === 'GET /api/stations') return json({ stations: await this.board.stationList(now) });
-      if (action === 'GET /api/board') return json(await this.answer(now));
+      if (action === 'GET /api/board') {
+        const open = url.searchParams.get('live');
+        const live = open === null ? undefined : { id: Number(open), turned: url.searchParams.has('turned') };
+        // A route's own screen shows no buses, so looking at one reads none.
+        return json(live ? await this.board.board(this.routes(), now, live) : await this.answer(now));
+      }
+      if (action === 'GET /api/way') {
+        const [from, to] = ['from', 'to'].map((end) => url.searchParams.get(end) ?? '') as [string, string];
+        const way = await this.board.way(from, to, now);
+        return way ? json(way) : fail('no_way', 404);
+      }
       if (action === 'POST /api/routes') return await this.addRoute(body, now);
     } catch (error) {
       if (error instanceof WmataError) return fail(error.reason, error.reason === 'unavailable' ? 502 : 503);
@@ -167,8 +181,8 @@ export class Store extends DurableObject<Env> {
   // Names are stored too, so the list still reads when Metro cannot be reached.
   private routes(): (SavedRoute & { fromName: string; toName: string })[] {
     return this.sql
-      .exec<{ id: number; from: string; to: string; fromName: string; toName: string }>(
-        `SELECT id, from_code AS "from", to_code AS "to", from_name AS "fromName", to_name AS "toName"
+      .exec<{ id: number; name: string | null; from: string; to: string; fromName: string; toName: string }>(
+        `SELECT id, name, from_code AS "from", to_code AS "to", from_name AS "fromName", to_name AS "toName"
          FROM routes ORDER BY id`,
       )
       .toArray();
@@ -232,15 +246,23 @@ export class Store extends DurableObject<Env> {
       return fail('unknown_station', 400);
     if (network.place(from) === network.place(to)) return fail('same_station', 400);
     if (!network.legs(from, to)) return fail('no_way', 400);
+    if (body.name !== undefined && typeof body.name !== 'string') return fail('bad_request', 400);
+    const name = body.name?.trim() || null;
+    if (name && name.length > MAX_NAME) return fail('long_name', 400);
     const routes = this.routes();
-    if (!routes.some((r) => r.from === from && r.to === to)) {
+    const saved = routes.find((r) => r.from === from && r.to === to);
+    // Saving a route again with a name renames it.
+    if (saved) {
+      if (name) this.sql.exec('UPDATE routes SET name = ? WHERE id = ?', name, saved.id);
+    } else {
       if (routes.length >= MAX_ROUTES) return fail('too_many_routes', 400);
       this.sql.exec(
-        'INSERT INTO routes (from_code, to_code, from_name, to_name) VALUES (?, ?, ?, ?)',
+        'INSERT INTO routes (from_code, to_code, from_name, to_name, name) VALUES (?, ?, ?, ?, ?)',
         from,
         to,
         network.name(from),
         network.name(to),
+        name,
       );
       await this.board.learnTravel(from, to, now);
     }

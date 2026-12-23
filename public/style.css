@@ -1,20 +1,240 @@
-:root { color-scheme: light dark; font: 17px/1.4 -apple-system, system-ui, sans-serif; }
-body { margin: 0; }
-main { max-width: 34rem; margin: 0 auto; padding: max(1rem, env(safe-area-inset-top)) 1rem max(2rem, env(safe-area-inset-bottom)); }
-h1, h2, h3 { line-height: 1.2; }
-h3 { margin-bottom: 0.25rem; }
-article { border-top: 1px solid #8886; padding-bottom: 0.75rem; }
-ul { padding: 0; margin: 0.5rem 0; list-style: none; }
-li { display: flex; justify-content: space-between; gap: 1rem; padding: 0.15rem 0; }
-li strong { white-space: nowrap; }
-.notice { display: block; margin: 0.4rem 0; }
-.quiet, footer, #age { opacity: 0.7; font-size: 0.85rem; }
-/* minmax(0, ...): a long station name would otherwise widen a select past the screen. */
-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.4rem; margin: 1.5rem 0; }
-/* On a narrow phone these two buttons stack, and would touch. */
-#signin > button { margin-bottom: 0.6rem; }
-article button { margin-top: 0.5rem; }
-footer { margin-top: 1.5rem; }
-button, input, select { font: inherit; min-height: 44px; padding: 0 0.75rem; max-width: 100%; }
-#message { border: 2px solid currentColor; padding: 0.75rem; }
+/* Colors are light, then dark. Basecoat's own names, further down, take their values from these. */
+:root {
+  --paper: var(--line-paper);
+  --ink: var(--line-ink);
+  --ink-2: var(--line-ink-2);
+  --rule: light-dark(#d9dee5, #2a313b);
+  --chip: light-dark(#eff2f6, #1c222b);
+  --warn: light-dark(#8a4b00, #ffb75a);
+  --warn-paper: light-dark(#fff3df, #2b2113);
+  --glass: light-dark(rgb(247 249 252 / 0.82), rgb(38 45 56 / 0.82));
+  --glass-line: light-dark(rgb(20 24 31 / 0.1), rgb(255 255 255 / 0.12));
+  --focus: light-dark(#1668c7, #5aa5ff);
+
+  --background: var(--paper);
+  --foreground: var(--ink);
+  --popover: var(--paper);
+  --popover-foreground: var(--ink);
+  --muted-foreground: var(--ink-2);
+  --accent: var(--chip);
+  --accent-foreground: var(--ink);
+  --border: var(--rule);
+  --input: var(--rule);
+  --ring: var(--focus);
+
+  /* One pixel of the design at the usual text size; everything with words grows with the reader's own size. */
+  --px: calc(1rem / 17);
+  --gap: 20px;
+}
+/* The layout for the largest text has its own, already large, sizes. Past them words would no longer fit. */
+.large { --px: calc(min(1rem, 28px) / 28); }
+
+html { font-size: 106.25%; -webkit-text-size-adjust: 100%; scroll-behavior: auto; }
+/* Only this font follows the text size set on an iPhone. */
+@supports (-webkit-touch-callout: none) {
+  html { font: -apple-system-body; }
+}
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  overflow-wrap: break-word;
+  font: calc(17 * var(--px)) / 1.25 -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+#ruler { position: absolute; width: 1rem; height: 0; visibility: hidden; }
+#icons { position: absolute; width: 0; height: 0; }
+svg:not(.line-map) { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+main { max-width: 480px; margin: 0 auto; }
 [hidden] { display: none !important; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+h1:focus { outline: none; }
+.aloud { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.screen { padding: max(12px, env(safe-area-inset-top)) 0 calc(32px + env(safe-area-inset-bottom)); }
+.screen > :is(p, h2, .btn, form), #empty > :is(p, h2, .btn) { margin-inline: var(--gap); }
+header { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 2px var(--gap) 0; }
+h1 { flex: 1; min-width: 0; font-size: calc(34 * var(--px)); font-weight: 800; letter-spacing: -0.025em; line-height: 1.1; }
+h2 { margin: calc(26 * var(--px)) 0 calc(4 * var(--px)); font-size: calc(20 * var(--px)); font-weight: 750; letter-spacing: -0.015em; line-height: 1.2; }
+.bar { display: grid; grid-template-columns: 44px 1fr 44px; }
+.bar :is(h1, h2) { margin: 0; font-size: calc(19 * var(--px)); font-weight: 750; letter-spacing: -0.01em; line-height: 1.15; text-align: center; text-wrap: balance; overflow-wrap: anywhere; }
+.round { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border: 1px solid var(--glass-line); border-radius: 50%; background: var(--glass); }
+.round svg { width: 22px; height: 22px; }
+@media (hover: hover) { .round:hover { background: var(--chip); } }
+.fine { padding: 2px 0 0; color: var(--ink-2); font-size: calc(15 * var(--px)); font-weight: 500; line-height: 1.35; }
+
+.btn.go { display: flex; height: auto; min-height: calc(54 * var(--px)); padding: calc(8 * var(--px)) 18px; border: 0; border-radius: calc(27 * var(--px)); background: var(--ink); color: var(--paper); font-size: calc(18 * var(--px)); font-weight: 700; line-height: 1.2; white-space: normal; }
+.btn.go.line { border: 2px solid var(--ink); background: var(--paper); color: var(--ink); }
+.screen > .btn.go, #empty > .btn.go { width: calc(100% - 2 * var(--gap)); }
+@media (hover: hover) { .btn.go:hover { opacity: 0.92; } }
+
+.note { display: flex; gap: 9px; align-items: flex-start; margin: 8px var(--gap) 0; padding: 10px 12px; border-radius: 14px; font-size: calc(15 * var(--px)); font-weight: 600; line-height: 1.3; }
+.note svg { width: calc(20 * var(--px)); height: calc(20 * var(--px)); stroke-width: 2; }
+.note span { min-width: 0; overflow-wrap: break-word; }
+.note.slow { background: var(--warn-paper); color: var(--warn); }
+.note.quiet { padding: 0; color: var(--ink-2); font-weight: 550; }
+.note.plain { border: 1.5px dashed var(--ink-2); }
+.note.plain.aloud { padding: 0; border: 0; }
+.note.plain:not(.signal) svg { display: none; }
+#i-slow .full { fill: currentColor; stroke: none; }
+#i-slow .cut { stroke: var(--warn-paper); stroke-width: 2; }
+#i-signal .gap { stroke: var(--paper); stroke-width: 5.5; }
+
+/* A saved route. The numbers with an unscaled px come from the drawing. */
+#route-list { margin: 8px 0 0; padding: 0; overflow: hidden; }
+.route { position: relative; padding: calc(10 * var(--px)) 0 0; }
+.whole { position: absolute; inset: 0; z-index: 1; border-radius: 14px; }
+.whole:focus-visible { outline-offset: -3px; }
+@media (hover: hover) { .route:hover { background: linear-gradient(90deg, transparent, var(--chip) 20% 80%, transparent); } }
+.name { margin: 0 var(--gap); font-size: calc(27 * var(--px)); font-weight: 800; letter-spacing: -0.02em; line-height: 1.25; overflow-wrap: anywhere; }
+.takes { display: flex; align-items: flex-start; gap: calc(7 * var(--px)); margin: 0 var(--gap); font-size: calc(15 * var(--px)); font-weight: 600; line-height: 1.25; }
+.bars { display: flex; gap: 2px; padding-top: 0.1em; }
+.bars i { width: calc(5 * var(--px)); height: 1.05em; border-radius: 2px; }
+.bars .edged { box-shadow: 0 0 0 1.25px var(--line-YL-edge); }
+.from { width: fit-content; max-width: calc(100% - 2 * var(--gap)); margin-left: var(--from-x); padding-top: 3px; font-size: calc(16 * var(--px)); font-weight: 650; text-wrap: balance; }
+/* The number's column stops at the row's own width: a wider number would push the words beside it off a narrow screen. */
+.map { position: relative; display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); column-gap: 14px; min-height: var(--map-height); padding: var(--lead-y) var(--gap) 0; }
+.map > svg, .strip > svg { position: absolute; left: 0; top: 0; }
+.to { position: absolute; right: var(--gap); top: var(--to-y); translate: 0 -100%; font-size: calc(16 * var(--px)); font-weight: 650; white-space: nowrap; }
+.below { grid-area: 1 / 2; justify-self: end; width: fit-content; margin-top: calc(var(--below-y) - var(--lead-y)); text-align: right; text-wrap: balance; }
+/* Words shorter than the line is deep still leave the line its room. */
+.low:not(.under) { grid-template-rows: minmax(calc(var(--below-y) - var(--lead-y)), auto) auto; }
+.low .below { grid-area: 2 / 1 / auto / span 2; margin: 3px 0 5px; }
+.below b { display: block; font-size: calc(16 * var(--px)); font-weight: 650; }
+.below span { color: var(--ink-2); font-size: calc(13.5 * var(--px)); font-weight: 550; }
+.map.under { padding-top: calc(var(--below-y) + 4px); }
+.under:not(.low) .below { margin-top: 0; }
+.under:not(.low) { padding-bottom: 16px; }
+
+/* The minutes, larger than all else. The number and its unit stay on one line. */
+.lead { grid-area: 1 / 1; align-self: start; display: flex; align-items: flex-end; gap: 7px; width: max-content; }
+.lead b { font-size: calc(var(--number, 58) * var(--px)); font-weight: 800; letter-spacing: -0.045em; line-height: 0.76; white-space: nowrap; }
+.lead b.word { font-size: calc(var(--number, 58) * 0.72 * var(--px)); }
+.lead b.clock { font-size: calc(var(--number, 58) * 0.62 * var(--px)); }
+.lead .about { color: var(--ink-2); font-size: calc(17 * var(--px)); font-weight: 650; line-height: 1; }
+.lead .unit { display: block; font-size: calc(17 * var(--px)); font-weight: 700; line-height: 1.05; white-space: nowrap; }
+.lead .then { display: block; margin-top: 2px; color: var(--ink-2); font-size: calc(14 * var(--px)); font-weight: 550; letter-spacing: 0; white-space: nowrap; }
+.lead.old b { color: var(--ink-2); }
+.lead.none { display: block; width: auto; }
+.lead.none p { font-size: calc(17 * var(--px)); font-weight: 700; }
+.lead.none p + p { color: var(--ink-2); font-size: calc(15 * var(--px)); font-weight: 600; }
+.notes:not(:empty) { padding-bottom: calc(10 * var(--px)); }
+.notes .slow { margin-top: 2px; margin-bottom: 6px; }
+.notes .quiet { margin-top: 3px; }
+
+/* One route, station by station. */
+#live .note:is(.slow, .plain) { margin-bottom: 14px; }
+#live-body .takes { margin-top: 2px; }
+#live-body .lead { --number: 76; margin: calc(14 * var(--px)) var(--gap) 0; }
+#live-body .lead.none p:first-child { font-size: calc(26 * var(--px)); font-weight: 800; letter-spacing: -0.02em; }
+.strip { position: relative; margin-top: 12px; }
+.strip ol { margin: 0; padding: 0; }
+.strip li { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: calc(41 * var(--px)); padding: 3px var(--gap) 3px 104px; font-size: calc(16 * var(--px)); font-weight: 550; }
+.strip .stop { min-width: 0; }
+.strip .outside { color: var(--ink-2); }
+.strip .end { font-size: calc(20 * var(--px)); font-weight: 750; letter-spacing: -0.015em; line-height: 1.15; }
+.strip .change .stop { font-weight: 700; }
+.strip em { display: block; color: var(--ink-2); font-size: calc(14 * var(--px)); font-style: normal; font-weight: 550; }
+.strip small { flex: none; color: var(--ink-2); font-size: calc(15 * var(--px)); font-weight: 550; letter-spacing: 0; white-space: nowrap; }
+#live-body h2, #live-body .fine, .facts p:not(.note) { margin-inline: var(--gap); }
+.next { margin: 0 var(--gap); padding: 0; }
+.next li { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding: calc(9 * var(--px)) 0; border-bottom: 1px solid var(--rule); font-size: calc(16 * var(--px)); font-weight: 500; }
+.next span { min-width: 0; }
+.next strong { flex: none; font-weight: 700; white-space: nowrap; }
+.next .old { color: var(--ink-2); }
+#live-body .fine { padding-top: calc(8 * var(--px)); }
+.facts p { color: var(--ink-2); font-size: calc(15 * var(--px)); font-weight: 500; line-height: 1.35; }
+.facts p + p { margin-top: 6px; }
+#live > .btn.go { margin-top: calc(30 * var(--px)); }
+
+/* Nothing saved yet. */
+.art { position: relative; overflow: hidden; height: calc(var(--off-y) + 24px + 48px); padding-top: 48px; }
+.art .line-map { position: relative; }
+.art span { position: absolute; top: calc(var(--on-y) + 48px - 22px); left: calc(var(--on-x) - 14px); translate: 0 -100%; color: var(--ink-2); font-weight: 600; white-space: nowrap; }
+.art .off { top: calc(var(--off-y) + 48px - 22px); left: calc(var(--off-x) - 32px); }
+#empty h2 { margin-top: 44px; font-size: calc(29 * var(--px)); font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; }
+#empty p { margin-top: 8px; color: var(--ink-2); font-weight: 500; line-height: 1.35; text-wrap: pretty; }
+#empty .btn { margin-top: 24px; }
+
+#settings h2 { margin-top: 30px; font-size: calc(24 * var(--px)); }
+#settings > p { color: var(--ink-2); font-weight: 500; line-height: 1.4; }
+#settings > .btn { margin-top: 28px; }
+
+#signin { display: grid; gap: 14px; padding-top: max(56px, env(safe-area-inset-top)); }
+#signin h1 { font-size: calc(40 * var(--px)); text-wrap: balance; }
+#signin-line { margin: 26px 0 34px; }
+#signin { overflow: hidden; }
+#signin form { display: grid; gap: 10px; }
+#signin .label { font-size: calc(16 * var(--px)); font-weight: 600; }
+#signin .input { height: auto; min-height: calc(50 * var(--px)); padding: 8px 14px; border: 1.5px solid var(--ink-2); border-radius: 14px; font-size: max(16px, calc(17 * var(--px))); }
+
+/* The sheet for a new route. */
+dialog { position: fixed; inset: auto 0 0; width: 100%; max-width: 480px; height: calc(100% - 72px - env(safe-area-inset-top)); max-height: none; margin: 0 auto; padding: 0; border: 0; border-radius: 34px 34px 0 0; background: var(--paper); color: var(--ink); box-shadow: 0 -10px 50px rgb(0 0 0 / 0.35); overscroll-behavior: contain; }
+dialog::backdrop { background: rgb(5 8 14 / 0.42); }
+#add-form { display: flex; flex-direction: column; min-height: 100%; padding: 14px 0 calc(24px + env(safe-area-inset-bottom)); }
+#add-form > .btn { flex: none; margin: auto var(--gap) 0; }
+#add-form .fine { margin: 14px var(--gap) 24px; }
+#add-art { flex: none; height: auto; min-height: 168px; padding-top: 54px; }
+#add-art span { top: calc(var(--on-y) + 54px); left: var(--on-x); max-width: calc(100% - 2 * var(--gap)); width: max-content; white-space: normal; text-wrap: balance; }
+#add-art .off { top: calc(var(--off-y) + 54px); right: var(--gap); left: auto; text-align: right; }
+#add-art.low .off { position: static; display: block; margin: 2px var(--gap) 8px auto; translate: none; }
+#add-art.chosen span { color: var(--ink); font-weight: 650; }
+.row { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 14px; margin: 0 var(--gap); border-bottom: 1px solid var(--rule); }
+.row label { flex: none; color: var(--ink-2); font-weight: 500; }
+.row .combobox { position: static; flex: 1; width: auto; }
+.row input[type='text'] { width: calc(100% + 16px); height: auto; min-height: calc(52 * var(--px)); margin: 0 -8px; padding: 8px; border: 0; border-radius: 6px; background: none; color: var(--ink); box-shadow: none; font-size: max(16px, calc(17 * var(--px))); font-weight: 650; line-height: 1.25; letter-spacing: -0.01em; text-align: right; }
+.row input[type='text']:focus-visible { outline-offset: -3px; }
+.row input::placeholder { color: var(--ink-2); font-weight: 500; opacity: 1; }
+.row [data-popover] { left: 0; right: 0; width: auto; max-width: none; border-radius: 14px; }
+.row [role='listbox'] { max-height: var(--list-height, 18rem); }
+.row [role='option'] { min-height: 44px; font-size: calc(17 * var(--px)); line-height: 1.25; white-space: normal; }
+.picking #add-art { display: none; }
+
+/* Largest text: the line runs down, and every word has the full width. */
+.large h1 { font-size: calc(46 * var(--px)); }
+.large .bar :is(h1, h2) { font-size: calc(34 * var(--px)); }
+.large :is(.fine, .note, .next li, .facts p) { font-size: calc(26 * var(--px)); line-height: 1.22; }
+.large .note svg { width: calc(30 * var(--px)); height: calc(30 * var(--px)); }
+.large h2 { font-size: calc(32 * var(--px)); }
+.large body { font-size: calc(28 * var(--px)); }
+.large .btn.go { min-height: calc(64 * var(--px)); border-radius: calc(32 * var(--px)); font-size: calc(28 * var(--px)); }
+.large .route { padding: 22px 0 26px; }
+.large .name { font-size: calc(46 * var(--px)); line-height: 1.05; }
+.large .takes { gap: 12px; margin-top: 8px; font-size: calc(28 * var(--px)); line-height: 1.15; }
+.large .bars i { width: 8px; }
+.large .lead { --number: 92; flex-wrap: wrap; row-gap: 12px; width: auto; margin: 20px var(--gap) 16px; }
+.large .lead .about, .large .lead .unit { font-size: calc(32 * var(--px)); }
+/* From 10:00 a time has four digits, and "last known" must still fit beside it, also on the narrowest phones. */
+.large .lead b.clock { font-size: min(var(--number) * 0.62 * var(--px), 15vw); }
+.large .lead .clock + .rest .unit { font-size: calc(26 * var(--px)); }
+/* On the narrowest phones three digits leave no room for all three, and "min" must stay beside its number. */
+@media (max-width: 350px) { .large .lead .about { flex-basis: 100%; } }
+.large .lead .rest { display: contents; }
+.large .lead .then { flex-basis: 100%; margin: 0; font-size: calc(28 * var(--px)); font-weight: 600; white-space: normal; }
+.large .lead:not(:has(.clock)) .then::after { content: '\00a0min'; }
+.large .lead.none { margin-bottom: 14px; }
+.large .lead.none p { font-size: calc(32 * var(--px)); line-height: 1.15; }
+.large .lead.none p + p { margin-top: 6px; font-size: calc(26 * var(--px)); }
+.stations { position: relative; margin: 0 var(--gap); }
+.stations > svg { position: absolute; left: 0; top: 0; }
+.stations p { padding-bottom: 38px; padding-left: 44px; font-size: calc(32 * var(--px)); font-weight: 700; line-height: 1.1; }
+.stations p:last-child { padding-bottom: 12px; }
+.stations .change { color: var(--ink-2); font-size: calc(27 * var(--px)); font-weight: 600; }
+.large #live-body .lead { --number: 96; }
+.large .strip li { min-height: calc(78 * var(--px)); font-size: calc(28 * var(--px)); line-height: 1.08; }
+.large .strip .end { font-size: calc(32 * var(--px)); }
+.large .strip em { font-size: calc(24 * var(--px)); }
+.large .strip small { display: none; }
+.large #empty h2 { font-size: calc(44 * var(--px)); }
+.large #settings h2 { font-size: calc(38 * var(--px)); }
+.large #signin h1 { font-size: calc(48 * var(--px)); }
+.large :is(#signin .label, #signin .input) { font-size: calc(28 * var(--px)); }
+.large .row { display: block; padding: 12px 0; }
+.large .row .combobox { display: block; }
+.large .row input[type='text'] { padding: 4px 8px; font-size: calc(28 * var(--px)); text-align: left; }
+.large .row [role='option'] { font-size: calc(28 * var(--px)); }
+.large #add-art { min-height: 142px; padding-top: 28px; }
+.large #add-art span { display: none; }

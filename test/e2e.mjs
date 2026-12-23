@@ -1,11 +1,15 @@
 // Intent: the ask that passkey sign-in works with a one-time setup code, routes survive a
 // republish and match on a second device, a stranger gets no page data, a missing key and no
-// signal each show a plain message, and the key is never sent to the browser.
+// signal each show a plain message, and the key is never sent to the browser. From the approved map design:
+// each route is told by line, minutes and stations, delays and old times are told in words and by the line
+// and trains, nothing is cut off at the largest text, colors and labels pass an accessibility check, and
+// trains do not glide for a person who asked for less motion.
 // Runs the Worker locally on made-up test responses, in Chrome with a virtual passkey device.
 // Set E2E_SHOTS to a folder to keep screenshots.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,19 +20,23 @@ const CODE = 'E2E-CODE';
 const shots = process.env.E2E_SHOTS;
 const state = mkdtempSync(join(tmpdir(), 'two-minutes-out-e2e-'));
 
-const port = await new Promise((resolve) => {
-  const probe = createServer().listen(0, () => {
-    const { port } = probe.address();
-    probe.close(() => resolve(port));
+const freePort = () =>
+  new Promise((resolve) => {
+    const probe = createServer().listen(0, () => {
+      const { port } = probe.address();
+      probe.close(() => resolve(port));
+    });
   });
-});
+const port = await freePort();
+// Left to choose it themselves, two local Workers that start at the same moment take the same one, and one of them quits.
+const inspector = await freePort();
 const origin = `http://localhost:${port}`;
 
 let server;
 async function serve(vars) {
   server = spawn(
     'node_modules/.bin/wrangler',
-    ['dev', 'test/recorded-worker.ts', '--port', String(port), '--persist-to', state, '--show-interactive-dev-session=false',
+    ['dev', 'test/recorded-worker.ts', '--port', String(port), '--inspector-port', String(inspector), '--persist-to', state, '--show-interactive-dev-session=false',
       ...Object.entries(vars).flatMap(([name, value]) => ['--var', `${name}:${value}`])],
     { stdio: 'ignore', detached: true },
   );
@@ -49,6 +57,7 @@ const browser = await chromium.launch({ channel: 'chrome' });
 const bodies = [];
 async function device(credential) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  context.setDefaultTimeout(10_000);
   const page = await context.newPage();
   page.on('response', async (response) => bodies.push(await response.text().catch(() => '')));
   const cdp = await context.newCDPSession(page);
@@ -64,6 +73,90 @@ async function device(credential) {
 }
 const shot = async (page, name) => shots && (await page.screenshot({ path: join(shots, `${name}.png`), fullPage: true }));
 const sees = (page, text) => page.getByText(text).first().waitFor({ timeout: 10_000 });
+/** A saved route, found by the sentence a screen reader says for it. */
+const route = (page, words) => page.getByRole('link', { name: words });
+const shows = (page, words) => route(page, words).waitFor({ timeout: 10_000 });
+
+async function add(page, from, to, name) {
+  await page.getByRole('button', { name: 'Add a route' }).click();
+  for (const [label, station] of [['Get on', from], ['Get off', to]]) {
+    await page.getByRole('combobox', { name: label }).fill(station);
+    await page.getByRole('option', { name: station, exact: true }).click();
+  }
+  if (name) await page.getByLabel('Name').fill(name);
+  await page.getByText('Takes the ').waitFor();
+}
+const save = (page) => page.getByRole('button', { name: 'Save route' }).click();
+
+const axe = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
+/** Checks one screen as it stands: labels and contrast, and that every word is inside the page, whole and clear of the rest. */
+async function sound(page, name) {
+  // A button fades from one theme's colors to the other's, and is neither until it is done.
+  await page.evaluate(() => Promise.all(document.getAnimations().map(({ finished }) => finished)));
+  await shot(page, name);
+  if (!(await page.evaluate(() => 'axe' in window))) await page.evaluate(axe);
+  const { violations } = await page.evaluate(() => window.axe.run(document, { resultTypes: ['violations'] }));
+  assert.deepEqual(violations.map(({ id, nodes }) => `${id}: ${nodes.map((n) => n.html.slice(0, 120)).join(' | ')}`), [], name);
+  const cut = await page.evaluate(() => {
+    const words = [];
+    const over = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+    // An open sheet covers the page behind it.
+    const sheet = document.querySelector('dialog[open]');
+    const taken = [...(sheet ?? document).querySelectorAll('.ring')].map((ring) => ({ name: 'a ring', box: ring.getBoundingClientRect() })).filter(({ box }) => box.width);
+    const all = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (all.nextNode()) {
+      const text = all.currentNode;
+      if (!text.data.trim() || text.parentElement.closest('.aloud') || !text.parentElement.checkVisibility({ visibilityProperty: true })) continue;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      const boxes = [...range.getClientRects()];
+      if (boxes.some(({ left, right }) => left < 0 || right > innerWidth)) words.push(`runs off: ${text.data}`);
+      if (/^\d* ?min$/.test(text.data) && boxes.length > 1) words.push(`broken in two: ${text.data}`);
+      if (sheet && !sheet.contains(text)) continue;
+      // A line is measured taller than its letters, by an amount each font sets, and the big number taller than its room.
+      const { top, bottom } = text.parentElement.getBoundingClientRect();
+      const letters = parseFloat(getComputedStyle(text.parentElement).fontSize);
+      const mine = boxes.map((box) => {
+        const spare = Math.max(0, box.height - letters) / 2;
+        return { left: box.left, right: box.right, top: Math.max(top, box.top + spare), bottom: Math.min(bottom, box.bottom - spare) };
+      });
+      for (const { name, box } of taken) if (mine.some((one) => over(one, box))) words.push(`over ${name}: ${text.data}`);
+      taken.push(...mine.map((box) => ({ name: text.data, box })));
+    }
+    // The big number and its "min" are two pieces of text, so neither tells that they are on different lines.
+    for (const unit of document.querySelectorAll('.lead .unit')) {
+      if (!unit.checkVisibility()) continue;
+      const [mine, number] = [unit, unit.closest('.lead').querySelector('b')].map((one) => one.getBoundingClientRect());
+      if (mine.top >= number.bottom || mine.left < number.right) words.push(`"min" is not beside ${unit.closest('.lead').textContent}`);
+    }
+    if (document.documentElement.scrollWidth > innerWidth) words.push('scrolls sideways');
+    return words;
+  });
+  assert.deepEqual(cut, [], name);
+}
+/** Every combination a phone can be set to. The largest text of an iPhone is twice the usual. */
+async function soundInAll(page, name) {
+  for (const size of ['', '34px'])
+    for (const colorScheme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme });
+      await page.evaluate((s) => (document.documentElement.style.fontSize = s), size);
+      await page.waitForFunction((large) => document.documentElement.classList.contains('large') === large, Boolean(size));
+      await sound(page, `${name}-${size ? 'largest-' : ''}${colorScheme}`);
+    }
+  await page.evaluate(() => (document.documentElement.style.fontSize = ''));
+  await page.emulateMedia({ colorScheme: 'light' });
+}
+/** Lets a test change what the server says about the routes, for days the made-up replies do not hold. */
+async function told(page, change) {
+  await page.unroute('**/api/board*');
+  await page.route('**/api/board*', async (request) => {
+    const response = await request.fetch();
+    const board = await response.json();
+    [...board.routes, ...(board.live ? [board.live] : [])].forEach(change);
+    await request.fulfill({ response, json: board });
+  });
+  await page.reload();
+}
 
 try {
   // A first install, before the key is set.
@@ -87,12 +180,13 @@ try {
   await phone.page.getByLabel('Setup code').fill(CODE);
   await phone.page.getByRole('button', { name: 'Create passkey' }).click();
   await sees(phone.page, 'The Metro data key is not set up yet');
-  assert.ok(await phone.page.getByLabel('From').isHidden(), 'no empty station lists without a station read');
+  assert.equal(await phone.page.getByRole('button', { name: 'Add a route' }).count(), 0, 'no empty station lists without a station read');
   await stop();
   await serve({ WMATA_API_KEY: KEY, SETUP_CODE: CODE });
   await phone.page.reload();
-  await sees(phone.page, 'No saved routes yet.');
-  await shot(phone.page, '02-no-routes');
+  await sees(phone.page, 'Save your first route');
+  await phone.page.getByRole('button', { name: 'Add a route' }).waitFor();
+  await soundInAll(phone.page, '02-no-routes');
 
   const [cookie] = await phone.context.cookies();
   assert.ok(cookie.expires - Date.now() / 1000 > 30 * 86_400, 'the sign-in cookie lasts over 30 days');
@@ -105,32 +199,110 @@ try {
   });
   assert.equal(reused.status, 403, 'the setup code works once');
 
-  await phone.page.getByLabel('From').selectOption({ label: 'Prairie Fields' });
-  await phone.page.getByLabel('To', { exact: true }).selectOption({ label: 'Basalt Point' });
-  await phone.page.getByRole('button', { name: 'Save route' }).click();
-  await sees(phone.page, 'Prairie Fields to Basalt Point');
-  await sees(phone.page, 'Change at Cedar Row');
-  await sees(phone.page, 'Red to Oak Gate, 8 cars');
+  await add(phone.page, 'Prairie Fields', 'Basalt Point', 'Gym');
+  await sees(phone.page, 'Takes the Red Line to Cedar Row, then the Green Line, 6 stops.');
+  await soundInAll(phone.page, '03-new-route');
+  // Picking a station lets go of its field, and once also of the next one when the person was already there.
+  await phone.page.getByRole('combobox', { name: 'Get on' }).fill('Prairie Fields');
+  const field = await phone.page.getByRole('option', { name: 'Prairie Fields', exact: true }).evaluate(async (option) => {
+    const next = document.getElementById('to');
+    option.click();
+    next.focus();
+    await new Promise((r) => setTimeout(r));
+    const { id } = document.activeElement;
+    next.blur();
+    return id;
+  });
+  assert.equal(field, 'to', 'the next field keeps the keyboard');
+  await save(phone.page);
+  await shows(phone.page, 'Gym. Red Line to Oak Gate, 14 minutes, then 25 and 46 minutes. Prairie Fields to Basalt Point, change at Cedar Row for Green.');
   await sees(phone.page, 'Elevator out at Cedar Row');
   await sees(phone.page, /Updated \d+ seconds? ago/);
-  await shot(phone.page, '03-routes');
-  const overflow = await phone.page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  assert.equal(overflow, 0, 'nothing runs off the side of a phone screen');
+  await soundInAll(phone.page, '04-routes');
+
+  await route(phone.page, /^Gym/).click();
+  await sees(phone.page, 'Red to Oak Gate, 8 cars');
+  // Metro's times follow this train to the change only. Where you get off, its usual travel time is all there is.
+  await told(phone.page, (saved) => (saved.travel = { minutes: 25, offPeakFare: 2.25, peakFare: 3 }));
+  await phone.page.locator('#live .train').nth(1).waitFor({ timeout: 10_000 });
+  await soundInAll(phone.page, '05-live');
+  const due = (stop) => phone.page.locator('#live .strip li').filter({ hasText: stop }).locator('small').textContent();
+  assert.match(await due('Cedar Row'), /^\d+:\d\d$/, 'a time Metro gave is told as it is');
+  assert.match(await due('Basalt Point'), /^about \d+:\d\d$/, 'a time worked out from the usual ride is about');
+  await phone.page.getByRole('button', { name: 'Turn around' }).click();
+  await sees(phone.page, 'Gym. Green Line to Opal Terrace, 5 minutes, then 32 and 57 minutes. Basalt Point to Prairie Fields, change at Cedar Row for Red.');
+  await phone.page.goBack();
+  await shows(phone.page, /^Gym/);
+
+  // Trains glide from one read to the next, unless the person asked their phone for less motion.
+  const glide = () => phone.page.locator('.train').first().evaluate((train) => getComputedStyle(train).transitionDuration);
+  assert.equal(await glide(), '0.6s');
+  await phone.page.emulateMedia({ reducedMotion: 'reduce' });
+  assert.equal(await glide(), '0s');
+  await phone.page.emulateMedia({ reducedMotion: null });
+
+  // The lines stand out from the page. Words are measured by the accessibility check; a drawing is not.
+  for (const colorScheme of ['light', 'dark']) {
+    await phone.page.emulateMedia({ colorScheme });
+    const ratios = await phone.page.evaluate(() => {
+      const light = (color) => {
+        const probe = document.body.appendChild(document.createElement('i'));
+        probe.style.color = color;
+        const [r, g, b] = getComputedStyle(probe).color.match(/\d+/g).map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+        probe.remove();
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      // Yellow is drawn over a wider dark edge, which is what stands out.
+      return ['RD', 'OR', 'SV', 'BL', 'YL-edge', 'GR', 'none'].map((line) => {
+        const [high, low] = [light(`var(--line-${line})`), light('var(--paper)')].sort((a, b) => b - a);
+        return [line, (high + 0.05) / (low + 0.05)];
+      });
+    });
+    assert.deepEqual(ratios.filter(([, ratio]) => ratio < 3), [], `each line has 3 to 1 in ${colorScheme}`);
+  }
+
+  await told(phone.page, (saved) => {
+    saved.delays = [{ lines: ['RD'], description: 'Red Line: Trains are running late in both directions due to a signal problem at Cobalt Row.' }];
+  });
+  await shows(phone.page, /^Delays on the Red Line\. Gym/);
+  assert.ok((await phone.page.locator('li.route [stroke-dasharray]').count()) > 0, 'the line itself is broken');
+  await soundInAll(phone.page, '06-delayed');
+  await told(phone.page, (saved) => Object.assign(saved, { trains: [], trips: [], moving: [], delays: [], outages: [] }));
+  await shows(phone.page, 'Gym. Red Line, no trains running now. Prairie Fields to Basalt Point, change at Cedar Row for Green.');
+  assert.equal(await phone.page.locator('.train').count(), 0);
+  await soundInAll(phone.page, '07-no-trains');
+  // The most a big number can need: three digits and "about", on the narrowest phone.
+  await told(phone.page, (saved) => saved.trains.forEach((train) => (train.min = String(Number(train.min) + 114))));
+  await shows(phone.page, /Red Line to Oak Gate, 128 minutes, then 139 and 160 minutes/);
+  await phone.page.setViewportSize({ width: 320, height: 700 });
+  await phone.context.setOffline(true);
+  await shows(phone.page, /Red Line to Oak Gate, about 12[78] minutes/);
+  await soundInAll(phone.page, '07-narrow-signal-lost');
+  await phone.context.setOffline(false);
+  await phone.page.setViewportSize({ width: 390, height: 844 });
+  await phone.page.unroute('**/api/board*');
+  await phone.page.reload();
+
+  await phone.page.getByRole('link', { name: 'Settings' }).click();
+  await sees(phone.page.locator('#settings'), 'subject to change without notice');
+  await soundInAll(phone.page, '09-settings');
+  await phone.page.getByRole('link', { name: 'Back to routes' }).click();
 
   await phone.page.reload();
-  await sees(phone.page, 'Prairie Fields to Basalt Point');
+  await shows(phone.page, /Prairie Fields to Basalt Point/);
 
   // A republish: the Worker restarts over the same stored data.
   await stop();
   await serve({ WMATA_API_KEY: KEY, SETUP_CODE: CODE });
   await phone.page.reload();
-  await sees(phone.page, 'Prairie Fields to Basalt Point');
+  await shows(phone.page, /Prairie Fields to Basalt Point/);
 
   const mac = await device(await phone.passkey());
   await mac.page.goto(origin);
-  await shot(mac.page, '04-signed-out');
+  await mac.page.getByRole('button', { name: 'Sign in with Face ID' }).waitFor();
+  await soundInAll(mac.page, '10-signed-out');
   await mac.page.getByRole('button', { name: 'Sign in with Face ID' }).click();
-  await sees(mac.page, 'Prairie Fields to Basalt Point');
+  await shows(mac.page, /Prairie Fields to Basalt Point/);
 
   // Refreshes every 25 seconds while the page is visible, and not at all while it is hidden.
   await mac.page.clock.install();
@@ -150,7 +322,7 @@ try {
       document.dispatchEvent(new Event('visibilitychange'));
     }, value);
   await mac.page.reload();
-  await sees(mac.page, 'Prairie Fields to Basalt Point');
+  await shows(mac.page, /Prairie Fields to Basalt Point/);
   await new Promise((r) => setTimeout(r, 500));
   assert.equal(await after(20_000), 0);
   assert.equal(await after(6_000), 1, 'reads again after 25 seconds');
@@ -160,6 +332,47 @@ try {
   await visibility('visible');
   await new Promise((r) => setTimeout(r, 500));
   assert.equal(reads - before, 1, 'reads at once when shown again');
+
+  // Without a signal the numbers are only about right, and after 5 minutes the clock times are the last known.
+  // The open route tells each train's time in the big number and in the list, which must agree. Its first train
+  // is given an end of its own, so that naming it once it has left shows.
+  await told(mac.page, (saved) => saved.turned && (saved.trains[0].destination = 'Nimbus Hill'));
+  await route(mac.page, /^Gym/).click();
+  await mac.page.getByRole('button', { name: 'Turn around' }).click();
+  await sees(mac.page, /Green Line to Nimbus Hill, 5 minutes, then 32 and 57 minutes/);
+  const times = () =>
+    mac.page.locator('#live').evaluate((live) => {
+      const number = live.querySelector('.lead b');
+      const rows = [...live.querySelectorAll('.next strong')];
+      const color = (node) => getComputedStyle(node).color;
+      return { number: number.textContent, rows: rows.map((row) => row.textContent), alike: rows.every((row) => color(row) === color(number)) };
+    });
+  await mac.context.setOffline(true);
+  await sees(mac.page, /No signal\. Last updated \d+:\d\d [AP]M\./);
+  const lost = await times();
+  assert.match(lost.rows.join(), /^about [45] min,about 3[12] min,about 5[67] min$/);
+  assert.equal(lost.rows[0], `about ${lost.number} min`);
+  assert.ok(lost.alike, 'old minutes are as gray as the big number');
+  await soundInAll(mac.page, '11-live-signal-lost');
+  await mac.page.goBack();
+  await shows(mac.page, /Red Line to Oak Gate, about 1[1-4] minutes/);
+  assert.equal(await mac.page.locator('.hollow .train').count(), await mac.page.locator('.train').count(), 'old trains are hollow');
+  await soundInAll(mac.page, '11-signal-lost');
+  await mac.page.clock.runFor(5 * 60_000);
+  await sees(mac.page, /No signal for \d minutes\. Showing the last known times\./);
+  await shows(mac.page, /Red Line to Oak Gate, \d+:\d\d, the last known time/);
+  await soundInAll(mac.page, '12-last-known');
+  await mac.page.goForward();
+  await mac.page.clock.runFor(2 * 60_000);
+  await sees(mac.page, /Green Line to Opal Terrace, \d+:\d\d, the last known time/);
+  const last = await times();
+  assert.match(last.rows.join(), /^\d+:\d\d,\d+:\d\d$/, 'the train that was 5 minutes away has left the list');
+  assert.equal(last.rows[0], last.number);
+  assert.ok(last.alike);
+  await soundInAll(mac.page, '12-live-last-known');
+  await mac.page.goBack();
+  await mac.context.setOffline(false);
+  await shows(mac.page, /Red Line to Oak Gate, 14 minutes/);
 
   // A page hidden while its first sign-in check is failing does not try again.
   await mac.page.evaluate(() => navigator.serviceWorker.ready);
@@ -183,37 +396,48 @@ try {
   // No signal: first with the page open, then opening it afresh.
   await phone.page.evaluate(() => navigator.serviceWorker.ready);
   await phone.page.reload();
-  await sees(phone.page, 'Prairie Fields to Basalt Point');
+  // With its times, since an answer still on its way when the signal drops is shown as new for one more read.
+  await shows(phone.page, /Red Line to Oak Gate, 14 minutes.* Prairie Fields to Basalt Point/);
   await phone.context.setOffline(true);
   await sees(phone.page, 'No signal.');
-  await shot(phone.page, '05-signal-lost');
+  await shot(phone.page, '13-signal-lost');
+  await phone.page.clock.install();
   await phone.page.reload();
   await sees(phone.page, 'No signal.');
-  await shot(phone.page, '06-opened-offline');
+  await phone.page.getByRole('heading', { name }).waitFor();
+  assert.equal(await phone.page.getByRole('button').count(), 0, 'offers no sign-in before knowing that it is needed');
+  await soundInAll(phone.page, '14-opened-offline');
   await phone.context.setOffline(false);
-  // Chrome sends no "online" event to a page loaded offline, so this waits out the first retry.
-  await phone.page.getByText('Prairie Fields to Basalt Point').waitFor({ timeout: 60_000 });
+  // Chrome sends no "online" event to a page loaded offline, so this runs on to the first retry.
+  await phone.page.clock.runFor(50_000);
+  await shows(phone.page, /Prairie Fields to Basalt Point/);
 
-  // Deleting while WMATA's data cannot be read removes that card and keeps the other's old times.
-  await phone.page.getByLabel('From').selectOption({ label: 'Prairie Fields' });
-  await phone.page.getByLabel('To', { exact: true }).selectOption({ label: 'Nimbus Hill' });
-  await phone.page.getByRole('button', { name: 'Save route' }).click();
-  await sees(phone.page, 'Prairie Fields to Nimbus Hill');
+  await add(phone.page, 'Prairie Fields', 'Nimbus Hill');
+  await save(phone.page);
+  await shows(phone.page, /Oak Gate, 14 minutes.* Prairie Fields to Nimbus Hill/);
+  const doomed = route(phone.page, /Prairie Fields to Nimbus Hill/);
+  await doomed.click();
+  await phone.page.locator('#live .train').first().waitFor({ timeout: 10_000 });
+  assert.match(await due('Nimbus Hill'), /^\d+:\d\d$/, 'Metro gave the time where you get off, so it is told as it is');
+  await phone.page.goBack();
+
+  // Deleting while WMATA's data cannot be read removes that route and keeps the other's old times.
   await stop();
   await serve({ SETUP_CODE: CODE });
-  const doomed = phone.page.locator('article', { hasText: 'Prairie Fields to Nimbus Hill' });
-  await doomed.getByRole('button', { name: 'Delete route' }).click();
+  await doomed.click();
+  await phone.page.getByRole('button', { name: 'Delete route' }).click();
   await doomed.waitFor({ state: 'detached', timeout: 10_000 });
-  await sees(phone.page, 'Red to Oak Gate, 8 cars');
+  await shows(phone.page, /Red Line to Oak Gate, about 1[34] minutes.* Prairie Fields to Basalt Point/);
 
   await phone.page.reload();
   await sees(phone.page, 'The Metro data key is not set up yet');
-  await sees(phone.page, 'Saved route Prairie Fields to Basalt Point');
-  await shot(phone.page, '07-missing-key');
+  await shows(phone.page, 'Gym. Saved route Prairie Fields to Basalt Point. No train times.');
+  await shot(phone.page, '15-missing-key');
 
+  await phone.page.getByRole('link', { name: 'Settings' }).click();
   await phone.page.getByRole('button', { name: 'Sign out' }).click();
   await phone.page.getByRole('button', { name: 'Sign in with Face ID' }).waitFor();
-  assert.equal(await phone.page.locator('article').count(), 0, 'signing out clears the saved routes');
+  assert.equal(await phone.page.locator('#route-list li').count(), 0, 'signing out clears the saved routes');
 
   // The phone need not hold an earlier passkey: a new setup code adds one for another device.
   await stop();
@@ -221,7 +445,7 @@ try {
   const tablet = await device();
   await tablet.page.goto(origin);
   await tablet.page.getByRole('button', { name: 'Sign in with Face ID' }).waitFor();
-  await shot(tablet.page, '08-second-device');
+  await shot(tablet.page, '16-second-device');
   await tablet.page.getByRole('button', { name: 'Use a setup code' }).click();
   await tablet.page.getByLabel('Setup code').fill('mistyped');
   await tablet.page.getByRole('button', { name: 'Create passkey' }).click();
@@ -230,9 +454,9 @@ try {
   await tablet.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await tablet.page.getByText('That setup code is wrong or already used.').waitFor({ state: 'hidden' });
   await tablet.page.getByLabel('Setup code').fill(`${CODE}-2`, { timeout: 5_000 });
-  await shot(tablet.page, '09-second-device-code');
+  await shot(tablet.page, '17-second-device-code');
   await tablet.page.getByRole('button', { name: 'Create passkey' }).click();
-  await sees(tablet.page, 'Prairie Fields to Basalt Point');
+  await shows(tablet.page, /Prairie Fields to Basalt Point/);
 
   assert.ok(bodies.length > 10);
   assert.ok(bodies.every((body) => !body.includes(KEY)), 'no response carries the Metro key');

@@ -56,6 +56,48 @@ export class Network {
     return at.every((i, n) => n === 0 || i - at[n - 1]! === step);
   }
 
+  /** A line's stations from one end to the other, in the direction a leg rides it. */
+  private along(line: string, leg: Leg): string[] {
+    const { places } = this.lines.find(
+      (l) => l.line === line && l.places.includes(leg.from) && l.places.includes(leg.to),
+    )!;
+    return places.indexOf(leg.from) < places.indexOf(leg.to) ? places : [...places].reverse();
+  }
+
+  /** The stations of a leg in order, both ends included. */
+  stops(leg: Leg): string[] {
+    const places = this.along(leg.lines[0]!, leg);
+    return places.slice(places.indexOf(leg.from), places.indexOf(leg.to) + 1);
+  }
+
+  /** Up to `count` stations just outside one end of a leg, in riding order, as long as all its lines share them. */
+  beside(leg: Leg, end: 'from' | 'to', count: number): string[] {
+    const step = end === 'from' ? -1 : 1;
+    const found: string[] = [];
+    while (found.length < count) {
+      const next = new Set(
+        leg.lines.map((line) => {
+          const places = this.along(line, leg);
+          return places[places.indexOf(leg[end]) + step * (found.length + 1)];
+        }),
+      );
+      const [place] = next;
+      if (next.size !== 1 || !place) break;
+      found.push(place);
+    }
+    return step < 0 ? found.reverse() : found;
+  }
+
+  /** Whether every line of a leg stops running where the leg ends. */
+  endsLine(leg: Leg): boolean {
+    return leg.lines.every((line) => this.along(line, leg).at(-1) === leg.to);
+  }
+
+  /** Where a train's sign says it ends, if that can be told. */
+  heading(train: Prediction): string | null {
+    return this.destination(train, this.lines.filter((l) => l.line === train.line).flatMap((l) => l.places));
+  }
+
   /** The legs of the cheapest way from one station to another, or null when there is none. */
   legs(from: string, to: string): Leg[] | null {
     const start = this.place(from);
