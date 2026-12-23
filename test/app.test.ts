@@ -187,8 +187,9 @@ describe('saved routes', () => {
     expect(route.trains.map((t: any) => [t.line, t.destination, t.min, t.endsBefore])).toEqual([['GR', 'Opal Terrace', '14', null]]);
   });
 
-  // From a check of the live feed: routes from the end of a line showed each time twice, because WMATA lists a
-  // train waiting there once per platform. Its fix must never hide two trains that share a minute.
+  // From a check of the live feed: routes from the end of a line showed each time twice, because WMATA can
+  // list one train waiting there under both platforms. Two trains that share a minute must both stay wherever
+  // the rows tell them apart.
   it('show a train once where a line ends, though it is listed for both platforms', async () => {
     await call('routes', 'POST', { from: 'K08', to: 'C01' });
     const [route] = (await board()).routes;

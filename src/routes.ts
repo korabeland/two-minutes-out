@@ -113,7 +113,7 @@ export class Network {
     return legs;
   }
 
-  /** Whether every train starts or ends here. Fort Totten is one line's end, but another runs on through it. */
+  /** Whether every line here ends here. Fort Totten is one line's end, but another runs on through it. */
   private lineEnd(code: string): boolean {
     const place = this.place(code);
     const mine = this.lines.filter((l) => l.places.includes(place));
@@ -121,9 +121,11 @@ export class Network {
   }
 
   /**
-   * The same trains, each once. Where a line ends, WMATA lists a waiting train once per platform, so rows there
-   * that differ only in platform are one train. Two such rows on one platform are two trains, as is everything
-   * at other stations, where another platform is another track.
+   * The same trains, each once. Where a line ends, WMATA may list one waiting train under both platforms, or a
+   * different train under each. Rows there that differ only in platform are taken as one train. Two real trains
+   * alike in line, destination, minute and length therefore show as one: the rows cannot tell them apart.
+   * Alike rows on one platform are two trains, as is everything at other stations, where another platform is
+   * another track.
    */
   eachOnce(trains: Prediction[]): Prediction[] {
     const onPlatform = new Map<string, number>();
