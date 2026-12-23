@@ -123,6 +123,12 @@ async function sound(page, name) {
       for (const { name, box } of taken) if (mine.some((one) => over(one, box))) words.push(`over ${name}: ${text.data}`);
       taken.push(...mine.map((box) => ({ name: text.data, box })));
     }
+    // The big number and its "min" are two pieces of text, so neither tells that they are on different lines.
+    for (const unit of document.querySelectorAll('.lead .unit')) {
+      if (!unit.checkVisibility()) continue;
+      const [mine, number] = [unit, unit.closest('.lead').querySelector('b')].map((one) => one.getBoundingClientRect());
+      if (mine.top >= number.bottom || mine.left < number.right) words.push(`"min" is not beside ${unit.closest('.lead').textContent}`);
+    }
     if (document.documentElement.scrollWidth > innerWidth) words.push('scrolls sideways');
     return words;
   });
@@ -253,6 +259,15 @@ try {
   await shows(phone.page, 'Gym. Red Line, no trains running now. Prairie Fields to Basalt Point, change at Cedar Row for Green.');
   assert.equal(await phone.page.locator('.train').count(), 0);
   await soundInAll(phone.page, '07-no-trains');
+  // The most a big number can need: three digits and "about", on the narrowest phone.
+  await told(phone.page, (saved) => saved.trains.forEach((train) => (train.min = String(Number(train.min) + 114))));
+  await shows(phone.page, /Red Line to Oak Gate, 128 minutes, then 139 and 160 minutes/);
+  await phone.page.setViewportSize({ width: 320, height: 700 });
+  await phone.context.setOffline(true);
+  await shows(phone.page, /Red Line to Oak Gate, about 12[78] minutes/);
+  await soundInAll(phone.page, '07-narrow-signal-lost');
+  await phone.context.setOffline(false);
+  await phone.page.setViewportSize({ width: 390, height: 844 });
   await phone.page.unroute('**/api/board*');
   await phone.page.reload();
 
