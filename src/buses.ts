@@ -156,7 +156,14 @@ export function corners(stops: BusStop[]): Corner[] {
     found[1].push([stop.id, [...stop.routes].sort()]);
     byCorner.set(corner, found);
   }
-  return [...byCorner.values()].sort((a, b) => a[0].localeCompare(b[0]));
+  // Spellings that differ only in which street carries the quadrant show as one name, so they are one corner.
+  const byName = new Map<string, Corner>();
+  for (const [name, here] of byCorner.values()) {
+    const found = byName.get(name);
+    if (found) found[1].push(...here);
+    else byName.set(name, [name, here]);
+  }
+  return [...byName.values()].sort((a, b) => a[0].localeCompare(b[0]));
 }
 
 /** The answer, or null when it takes longer than the time given; the work carries on. */

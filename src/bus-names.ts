@@ -1,6 +1,8 @@
 // WMATA's stop names and destinations, made readable.
 
 const QUADRANT = / (NW|NE|SW|SE)$/;
+/** A bay is one letter or a number, never a word, so that a street such as Bay Harbor Dr is not one. */
+const BAY = String.raw`Bay (?=(?:[A-Z]\d{0,2}|\d{1,3})(?![A-Za-z0-9]))`;
 /** Written in capitals however the rest of a name is written. */
 const CAPITALS = new Set([
   'NW', 'NE', 'SW', 'SE', 'DC', 'MD', 'VA', 'US', 'USDA', 'ICC', 'NIH', 'NASA', 'NOAA', 'FDA', 'FBI', 'CIA', 'VRE',
@@ -30,6 +32,8 @@ export function stopName(raw: string): { name: string; corner: string } {
   // A park and ride's plus is part of one name, not a joint of two streets.
   const parts = recase(raw.replace(/\bP\+R\b/gi, 'P&R'))
     .replace(/\bP&[Rr]\b/g, 'P+R__')
+    // A bay is written "Bay A" or "Bus Bay 12", joined to the station by a plus or not at all.
+    .replace(new RegExp(String.raw`\s*\+?\s*\b(?:Bus )?${BAY}`, 'gi'), '+Bay ')
     .split(/\+(?!R__)/)
     .map((part) =>
       part
@@ -47,8 +51,9 @@ export function stopName(raw: string): { name: string; corner: string } {
     const rest = part.replace(/#\s*\d+/, '').trim();
     if (rest) streets.push(rest);
   }
-  const bays = streets.filter((s) => /^Bay\b/i.test(s));
-  const roads = streets.filter((s) => !/^Bay\b/i.test(s));
+  const bay = new RegExp(`^${BAY}`, 'i');
+  const bays = streets.filter((s) => bay.test(s));
+  const roads = streets.filter((s) => !bay.test(s));
   const shared = roads.length > 1 ? QUADRANT.exec(roads[0]!)?.[1] : undefined;
   const short =
     shared && roads.every((r) => r.endsWith(` ${shared}`))

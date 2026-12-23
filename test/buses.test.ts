@@ -6,6 +6,7 @@
 import { abortAllDurableObjects, env, runInDurableObject, SELF } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { recase, stopName } from '../src/bus-names';
+import { corners } from '../src/buses';
 import { SESSION_LIFE, type Env } from '../src/store';
 import { busFeed, type Arrival } from './bus-data';
 import stations from './fixtures/stations.json';
@@ -92,6 +93,9 @@ describe('names', () => {
     ['14 St NW+Park Rd NE', '14 St NW and Park Rd NE'],
     ['Cloud Ave+#3636', '3636 Cloud Ave'],
     ['Silver Spring+Bay 114', 'Silver Spring, Bay 114'],
+    ['CLOUD STATION + BUS BAY B', 'Cloud Station, Bay B'],
+    ['Cloud Center Bus Bay 221 (Upper Level)', 'Cloud Center, Bay 221 (Upper Level)'],
+    ['Cloud Bay Rd+Bay Harbor Dr', 'Cloud Bay Rd and Bay Harbor Dr'],
     ['MASSACHUSSETTS AVE NW+18TH ST NW', 'Massachusetts Ave and 18th St NW'],
     ['Massachu setts Ave+Dupont Cir', 'Massachusetts Ave and Dupont Cir'],
   ])('tidies the stop %s', (raw, name) => {
@@ -123,6 +127,14 @@ describe('finding a stop', () => {
     expect(corners).toContainEqual(['3636 Cloud Ave', [['9000003', ['C99']]]]);
     await call('bus/stops');
     expect(reads('/Bus.svc/json/jStops')).toBe(1);
+  });
+
+  it('lists two spellings of one corner once', () => {
+    const list = corners([
+      { id: '2', name: 'Cloud Av+Rain St NW', routes: ['D50'] },
+      { id: '1', name: 'Cloud Av NW+Rain St NW', routes: ['D5X'] },
+    ]);
+    expect(list).toEqual([['Cloud Av and Rain St NW', [['1', ['D5X']], ['2', ['D50']]]]]);
   });
 
   it('tells each side of a corner apart, and stores nothing about the stops looked at', async () => {
