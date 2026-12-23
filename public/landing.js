@@ -79,14 +79,16 @@ function layOut() {
 
   // The first stop starts below the slope, and the words beside the upright lines below the bend.
   const first = sections.at(-1);
-  first.style.marginTop = '0px';
   const below = slope(5) + (line / 2) * Math.SQRT2 + clear;
   const heading = box(find('h2', first));
-  const down = [
+  const short = [
     ...all('.lp-num b, .lp-rail span, h2, .lp-say p:not(.aloud)', first).map(box).map(({ left, top }) => below - left - top),
     ...(heading.left < rightOf(4) + size.beside * 3 ? [slope(4) - column(4) - heading.top] : []),
   ];
-  first.style.marginTop = `${Math.max(...down)}px`;
+  // Measured where it stands. Without its margin the page would be shorter for a moment, and Safari would move the view
+  // of a reader at the end of it. Less than a pixel is let be, or rounding could keep the page changing for ever.
+  const more = Math.max(...short);
+  if (Math.abs(more) >= 1) first.style.marginTop = `${Math.round((parseFloat(first.style.marginTop) || 0) + more)}px`;
 
   const edge = page.parentElement.offsetWidth + 40;
   const picture = { width, height: page.offsetHeight, strokes: [], dots: [], rings: [] };

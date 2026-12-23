@@ -4,8 +4,9 @@
 // each route is told by line, minutes and stations, delays and old times are told in words and by the line
 // and trains, nothing is cut off at the largest text, colors and labels pass an accessibility check, and
 // trains do not glide for a person who asked for less motion. From the approved landing page: whoever is not
-// signed in gets it, ready for a first passkey or an earlier one, whoever is signed in never sees it, and its
-// trains keep up with the reader, or stand still for a person who asked for less motion.
+// signed in gets it, ready for a first passkey or an earlier one, whoever is signed in never sees it, its
+// trains keep up with the reader, or stand still for a person who asked for less motion, and a button answers
+// where it was pressed.
 // Runs the Worker locally on made-up test responses, in Chrome with a virtual passkey device.
 // Set E2E_SHOTS to a folder to keep screenshots.
 import assert from 'node:assert/strict';
@@ -374,6 +375,18 @@ try {
   await scrollTo(1_500);
   assert.deepEqual(await standing(), still, 'no train moves for a person who asked for less motion');
   await mac.page.emulateMedia({ reducedMotion: null });
+
+  // Safari, unlike Chrome, does not by itself hold the view still while the page changes above it.
+  await mac.page.evaluate(() => (document.documentElement.style.overflowAnchor = 'none'));
+  await scrollTo(100_000);
+  await standing();
+  await mac.page.route('**/api/auth/login/options', (request) => request.abort());
+  const pressed = await signIn(mac.page).last().boundingBox();
+  await signIn(mac.page).last().click();
+  await mac.page.locator('#sign-in').getByText('No signal.').waitFor();
+  await standing();
+  assert.deepEqual(await signIn(mac.page).last().boundingBox(), pressed, 'the button stays where it was pressed when its answer appears');
+  await mac.page.unroute('**/api/auth/login/options');
 
   await signIn(mac.page).first().click();
   await shows(mac.page, /Prairie Fields to Basalt Point/);
