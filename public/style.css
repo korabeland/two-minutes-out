@@ -207,7 +207,8 @@ dialog::backdrop { background: rgb(5 8 14 / 0.42); }
 #forget div + .btn { margin-top: 24px; }
 
 /* Largest text: the line runs down, and every word has the full width. */
-.large h1 { font-size: calc(46 * var(--px)); }
+/* "Routes" shares its line with two buttons. On the narrowest phones a wide typeface, such as Linux's, would break it in two. */
+.large h1 { font-size: min(46 * var(--px), 13.5vw); }
 .large .bar :is(h1, h2) { font-size: calc(34 * var(--px)); }
 .large :is(.fine, .note, .next li, .facts p) { font-size: calc(26 * var(--px)); line-height: 1.22; }
 .large .note svg { width: calc(30 * var(--px)); height: calc(30 * var(--px)); }
