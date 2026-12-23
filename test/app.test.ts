@@ -279,8 +279,8 @@ describe('saved routes', () => {
   });
 
   // From a check of the live feed: routes from the end of a line showed each time twice, because WMATA can
-  // list one train waiting there under both platforms. Two trains that share a minute must both stay wherever
-  // the rows tell them apart.
+  // list one train waiting there under both platforms. Any other two rows that share a minute can be two trains,
+  // even when the rows are alike, so both must stay.
   it('show a train once where a line ends, though it is listed for both platforms', async () => {
     await call('routes', 'POST', { from: 'K08', to: 'C01' });
     const [route] = (await board()).routes;
@@ -295,6 +295,8 @@ describe('saved routes', () => {
     ['at one platform where a line ends', 'K08', [['1', '8'], ['1', '8']]],
     ['of different lengths where a line ends', 'K08', [['1', '6'], ['2', '8']]],
     ['on two tracks where the line runs on', 'K07', [['1', '8'], ['2', '8']]],
+    ['at one platform where the line runs on', 'K07', [['1', '8'], ['1', '8']]],
+    ['at one platform where the line runs on, one with no length yet', 'K07', [['1', '8'], ['1', null]]],
   ])('show both trains that share a minute %s', async (_, from, trains) => {
     await call('routes', 'POST', { from, to: 'C01' });
     vi.stubGlobal('fetch', (url: string, init: RequestInit) =>

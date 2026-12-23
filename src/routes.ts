@@ -166,8 +166,10 @@ export class Network {
    * The same trains, each once. Where a line ends, WMATA may list one waiting train under both platforms, or a
    * different train under each. Rows there that differ only in platform are taken as one train. Two real trains
    * alike in line, destination, minute and length therefore show as one: the rows cannot tell them apart.
-   * Alike rows on one platform are two trains, as is everything at other stations, where another platform is
-   * another track.
+   * Alike rows on one platform all stay, as does everything at other stations, where another platform is
+   * another track. In live readings, alike rows on one platform between line ends were sometimes two trains
+   * minutes apart, and sometimes only one train came. Neither the rows nor the trip feed told which in time, so
+   * leaving one out would hide real trains.
    */
   eachOnce(trains: Prediction[]): Prediction[] {
     const onPlatform = new Map<string, number>();
