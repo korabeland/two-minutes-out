@@ -400,7 +400,8 @@ try {
   // No signal: first with the page open, then opening it afresh.
   await phone.page.evaluate(() => navigator.serviceWorker.ready);
   await phone.page.reload();
-  await shows(phone.page, /Prairie Fields to Basalt Point/);
+  // With its times, since an answer still on its way when the signal drops is shown as new for one more read.
+  await shows(phone.page, /Red Line to Oak Gate, 14 minutes.* Prairie Fields to Basalt Point/);
   await phone.context.setOffline(true);
   await sees(phone.page, 'No signal.');
   await shot(phone.page, '13-signal-lost');
