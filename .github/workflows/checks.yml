@@ -26,3 +26,50 @@ jobs:
       - run: npm ci
       # Google Chrome, which the browser journey needs, is already on ubuntu-latest.
       - run: npm run check
+
+  publish:
+    needs: check
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # The Cloudflare key is kept in this environment, which GitHub opens to main
+    # only. The `if` above is no protection: a pull request can edit this file.
+    environment: production
+    # A newer publish waits for the running one, so an upload is never cut off.
+    concurrency:
+      group: publish
+      cancel-in-progress: false
+    # Naming bash turns on pipefail. Without it a failed command before a pipe
+    # passes, so a refused publish would read as done.
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # No npm cache here: other jobs can write it, and this job holds the key.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci
+      # Runs can finish out of order, and an old run can be started again.
+      - name: Check that this is still the newest commit on main
+        id: main
+        run: |
+          newest=$(git ls-remote --exit-code origin refs/heads/main | cut -f1)
+          if [ "$newest" = "$GITHUB_SHA" ]; then
+            echo "newest=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Not published: main has a newer commit, whose own run publishes it."
+          fi
+      - name: Publish to Cloudflare
+        if: steps.main.outputs.newest == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        # This log is public. When Cloudflare refuses the key, Wrangler prints the
+        # account's name, which holds the owner's email address.
+        run: |
+          npm run publish:app -- --message "$(git log -1 --format='%h %s')" 2>&1 |
+            sed -E 's/[^[:space:]]+@[^[:space:]]+/[hidden]/g'
