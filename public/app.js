@@ -2,7 +2,7 @@ import { addSheet } from './add.js';
 import { across, draw } from './line.js';
 import { age, delayAfter } from './refresh.js';
 import { fillArt, routeBlock, routeScreen } from './screens.js';
-import { clock, coming, LAST_KNOWN_AFTER, lead } from './trains.js';
+import { clock, coming, LAST_KNOWN_AFTER, lead, untimed } from './trains.js';
 import { count, notices } from './words.js';
 
 const { startAuthentication, startRegistration } = window.SimpleWebAuthnBrowser;
@@ -141,14 +141,16 @@ function view(route, { at = readAt, since = base, turned = false, waiting = fals
   return {
     route,
     trains,
+    /** Every train still to come, those without a time last. Only `route` holds what was read, trains that have left included. */
+    next: [...trains, ...untimed(route.trains ?? [])],
     turned,
     waiting,
     stale,
+    gone,
     now,
     base: since,
     notices: notices(route),
     lead: lead(trains, { stale, gone }),
-    clocks: (train) => (gone && /^\d+$/.test(train.min ?? '') ? clock(at + Number(train.min) * 60_000) : null),
   };
 }
 

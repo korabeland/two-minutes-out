@@ -17,7 +17,7 @@ const route = {
 };
 
 it('reads a route aloud as its line, minutes and stations', () => {
-  expect(spoken(route, { big: '4', unit: 'min', then: ['12', '20'] })).toBe(
+  expect(spoken({ route, next: route.trains, lead: { big: '4', unit: 'min', then: ['12', '20'] }, notices: {} })).toBe(
     'Gym. Red Line to Oak Gate, 4 minutes, then 12 and 20 minutes. Prairie Fields to Rhode Island Avenue, change at Cedar Row for Green or Yellow.',
   );
 });

@@ -306,8 +306,27 @@ try {
   assert.equal(reads - before, 1, 'reads at once when shown again');
 
   // Without a signal the numbers are only about right, and after 5 minutes the clock times are the last known.
+  // The open route tells each train's time in the big number and in the list, which must agree. Its first train
+  // is given an end of its own, so that naming it once it has left shows.
+  await told(mac.page, (saved) => saved.turned && (saved.trains[0].destination = 'Nimbus Hill'));
+  await route(mac.page, /^Gym/).click();
+  await mac.page.getByRole('button', { name: 'Turn around' }).click();
+  await sees(mac.page, /Green Line to Nimbus Hill, 5 minutes, then 32 and 57 minutes/);
+  const times = () =>
+    mac.page.locator('#live').evaluate((live) => {
+      const number = live.querySelector('.lead b');
+      const rows = [...live.querySelectorAll('.next strong')];
+      const color = (node) => getComputedStyle(node).color;
+      return { number: number.textContent, rows: rows.map((row) => row.textContent), alike: rows.every((row) => color(row) === color(number)) };
+    });
   await mac.context.setOffline(true);
   await sees(mac.page, /No signal\. Last updated \d+:\d\d [AP]M\./);
+  const lost = await times();
+  assert.match(lost.rows.join(), /^about [45] min,about 3[12] min,about 5[67] min$/);
+  assert.equal(lost.rows[0], `about ${lost.number} min`);
+  assert.ok(lost.alike, 'old minutes are as gray as the big number');
+  await soundInAll(mac.page, '11-live-signal-lost');
+  await mac.page.goBack();
   await shows(mac.page, /Red Line to Oak Gate, about 1[1-4] minutes/);
   assert.equal(await mac.page.locator('.hollow .train').count(), await mac.page.locator('.train').count(), 'old trains are hollow');
   await soundInAll(mac.page, '11-signal-lost');
@@ -315,6 +334,15 @@ try {
   await sees(mac.page, /No signal for \d minutes\. Showing the last known times\./);
   await shows(mac.page, /Red Line to Oak Gate, \d+:\d\d, the last known time/);
   await soundInAll(mac.page, '12-last-known');
+  await mac.page.goForward();
+  await mac.page.clock.runFor(2 * 60_000);
+  await sees(mac.page, /Green Line to Opal Terrace, \d+:\d\d, the last known time/);
+  const last = await times();
+  assert.match(last.rows.join(), /^\d+:\d\d,\d+:\d\d$/, 'the train that was 5 minutes away has left the list');
+  assert.equal(last.rows[0], last.number);
+  assert.ok(last.alike);
+  await soundInAll(mac.page, '12-live-last-known');
+  await mac.page.goBack();
   await mac.context.setOffline(false);
   await shows(mac.page, /Red Line to Oak Gate, 14 minutes/);
 

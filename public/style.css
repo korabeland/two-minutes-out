@@ -143,6 +143,7 @@ h2 { margin: calc(26 * var(--px)) 0 calc(4 * var(--px)); font-size: calc(20 * va
 .next li { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding: calc(9 * var(--px)) 0; border-bottom: 1px solid var(--rule); font-size: calc(16 * var(--px)); font-weight: 500; }
 .next span { min-width: 0; }
 .next strong { flex: none; font-weight: 700; white-space: nowrap; }
+.next .old { color: var(--ink-2); }
 #live-body .fine { padding-top: calc(8 * var(--px)); }
 .facts p { color: var(--ink-2); font-size: calc(15 * var(--px)); font-weight: 500; line-height: 1.35; }
 .facts p + p { margin-top: 6px; }

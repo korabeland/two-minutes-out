@@ -1,7 +1,7 @@
 // The saved routes and one open route, as the page shows them. Each part is made once and then filled again,
 // because a train glides only while its drawing stays in the page.
 import { across, blank, draw, LINES, strip, upright } from './line.js';
-import { clock, guessed, whereabouts } from './trains.js';
+import { clock, guessed, listed, whereabouts } from './trains.js';
 import { changes, count, either, spoken, takes } from './words.js';
 
 export function element(tag, className, ...children) {
@@ -29,8 +29,8 @@ function lineName() {
   const node = element('p', 'takes', bars, words);
   return {
     node,
-    show(route) {
-      const { lines, words: text } = takes(route);
+    show(view) {
+      const { lines, words: text } = takes(view);
       bars.replaceChildren(
         ...lines.map((line) => {
           const bar = element('i', line === 'YL' ? 'edged' : '');
@@ -153,9 +153,9 @@ export function routeBlock(large) {
     show(view, width) {
       const { route } = view;
       link.href = `#route-${route.id}`;
-      words.textContent = spoken(route, view.lead, view.notices);
+      words.textContent = spoken(view);
       name.textContent = route.name ?? route.to;
-      line.show(route);
+      line.show(view);
       lead.show(view.lead, without(view).slice(0, 1));
       const { slow, other } = view.notices;
       const outages = [...new Set((route.outages ?? []).map(({ station }) => station))];
@@ -177,7 +177,6 @@ const unread = (route) => [
 ];
 
 const money = (value) => `$${value.toFixed(2)}`;
-const wait = ({ min }) => (min === 'BRD' ? 'Boarding' : min === 'ARR' ? 'Arriving' : min === null ? 'No time' : `${min} min`);
 
 /** The open route, station by station. */
 export function routeScreen() {
@@ -187,12 +186,12 @@ export function routeScreen() {
   const lead = bigNumber();
   const svg = drawing();
   const stations = element('ol');
-  const next = element('ul', 'next');
+  const list = element('ul', 'next');
   const age = element('p', 'fine');
   const facts = element('div', 'facts');
   const strips = element('div', 'strip', svg, stations);
   for (const node of [line.node, lead.node]) node.setAttribute('aria-hidden', 'true');
-  const node = element('div', '', slowNote, says, line.node, lead.node, strips, element('h2', '', 'Next trains'), next, age, facts);
+  const node = element('div', '', slowNote, says, line.node, lead.node, strips, element('h2', '', 'Next trains'), list, age, facts);
   let shape;
 
   const row = (className, name, extra) => element('li', className, element('span', 'stop', name, ...(extra ?? [])), element('small'));
@@ -261,18 +260,18 @@ export function routeScreen() {
     node,
     age,
     show(view) {
-      const { route, notices, clocks } = view;
+      const { route, notices, next } = view;
       const { slow, other } = notices;
-      says.textContent = spoken(route, view.lead, notices);
+      says.textContent = spoken(view);
       slowNote.replaceChildren(...(slow ? [note('slow', 'slow', `${slow.title}. ${slow.details.join(' ')}`)] : []));
-      line.show(route);
+      line.show(view);
       lead.show(view.lead, without(view));
       fillStations(view);
       fillTimes(view);
       fillDrawing(view);
-      next.replaceChildren(
-        ...(route.trains?.length ? [] : [element('li', '', without(view)[0])]),
-        ...(route.trains ?? []).map((train) => {
+      list.replaceChildren(
+        ...(next.length ? [] : [element('li', '', without(view)[0])]),
+        ...next.map((train) => {
           const where = `${LINES[train.line] ?? 'Line not given'} to ${train.destination ?? 'destination not given'}`;
           const cars = train.cars ? `, ${train.cars} cars` : '';
           const short = train.endsBefore ? `, ends before ${train.endsBefore}` : '';
@@ -280,7 +279,7 @@ export function routeScreen() {
             'li',
             '',
             element('span', '', `${where}${cars}${short}${train.sure ? '' : ' (check the sign)'}`),
-            element('strong', '', clocks(train) ?? wait(train)),
+            element('strong', view.stale ? 'old' : '', listed(train, view)),
           );
         }),
       );

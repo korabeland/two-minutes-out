@@ -34,6 +34,9 @@ export function coming(trains, readAt, now, before = []) {
 }
 let made = 0;
 
+/** The trains Metro gives no time for, which never count down and so never leave. */
+export const untimed = (trains) => trains.filter((train) => due(train, 0) === null);
+
 /** 8:47, in the time zone of the device. */
 export function clock(at, suffix = false) {
   const words = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(at);
@@ -54,6 +57,14 @@ export function lead(trains, { stale, gone }) {
     old: stale,
     about: stale && !now,
   };
+}
+
+/** The time of one train of the list under the big number, told as the big number tells it. */
+export function listed(train, { stale, gone }) {
+  if (train.at === undefined) return 'No time';
+  if (gone) return clock(train.at);
+  if (train.minutes === 0) return train.min === 'BRD' ? 'Boarding' : 'Arriving';
+  return `${stale ? 'about ' : ''}${train.minutes} min`;
 }
 
 /** Seconds between two stations when the times do not say. */

@@ -11,10 +11,9 @@ export const either = (lines) => (names(lines).length ? `${list(names(lines), 'o
 /** "Orange and Silver Lines" */
 const both = (lines) => `${list(names(lines))} Line${lines.length > 1 ? 's' : ''}`;
 
-/** Which line to take, as "Red Line to Glenmont", from the lines of the ride and the next train. */
-export function takes(route) {
+/** Which line to take, as "Red Line to Glenmont", from the lines of the ride and the first train still to come. */
+export function takes({ route, next: [next] }) {
   const lines = route.legs[0]?.lines ?? [];
-  const [next] = route.trains ?? [];
   if (lines.length !== 1 || !next?.sure || !next.destination || !LINES[next.line])
     return { lines, words: lines.length ? either(lines) : '' };
   return { lines: [next.line], words: `${either([next.line])} to ${next.destination}` };
@@ -59,9 +58,9 @@ const minutes = (lead) => {
 const aloud = (words) => words.replace(/\bAve?\b\.?/g, 'Avenue').replace(/\bSq\b\.?/g, 'Square').replace(/\bRd\b\.?/g, 'Road');
 
 /** A route in one sentence: line, minutes, stations. */
-export function spoken(route, lead, { slow } = {}) {
+export function spoken({ route, lead, next, notices: { slow } }) {
   const says = lead ? minutes(lead) : route.trains && !route.trains.length ? 'no trains running now' : 'no train times';
-  const line = takes(route).words;
+  const line = takes({ route, next }).words;
   const parts = [
     slow && `${slow.title}. `,
     route.name && `${route.name}. `,
