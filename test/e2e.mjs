@@ -509,14 +509,24 @@ try {
   await soundInAll(tablet.page, '19-remove-passkey');
   await question.getByRole('button', { name: 'Keep it' }).click();
   assert.equal(await tablet.page.locator('#passkeys li').count(), 2, 'nothing is removed before the answer');
-  // Held a moment too long, Enter also presses the button the question opens on. If that removed the passkey, its row
+  // Held a moment too long, Enter also presses whatever the question opens on. If that removed the passkey, the question
   // would be gone from the next step.
   await tablet.page.getByRole('button', { name: 'Remove passkey: Used on iPhone' }).focus();
   await tablet.page.keyboard.down('Enter');
   await question.waitFor();
   await tablet.page.keyboard.down('Enter');
   await tablet.page.keyboard.up('Enter');
-  await question.waitFor({ state: 'hidden' });
+  await question.getByRole('button', { name: 'Keep it' }).click();
+  // On the smallest phone the largest text makes the question taller than the screen. Opened on its last button, it hid
+  // its own heading.
+  await tablet.page.setViewportSize({ width: 320, height: 568 });
+  await tablet.page.evaluate(() => (document.documentElement.style.fontSize = '34px'));
+  await tablet.page.getByRole('button', { name: 'Remove passkey: Used on iPhone' }).click();
+  await question.waitFor();
+  assert.ok(await question.evaluate((sheet) => sheet.querySelector('h2').getBoundingClientRect().top >= sheet.getBoundingClientRect().top), 'the question opens on its heading');
+  await soundInAll(tablet.page, '19-narrow-remove-passkey');
+  await question.getByRole('button', { name: 'Keep it' }).click();
+  await tablet.page.setViewportSize({ width: 390, height: 844 });
   // A removal that never got through is not sent again, so the lost phone keeps its access until the person asks again.
   await tablet.page.route('**/api/auth/passkeys/*', (request) => request.abort());
   await tablet.page.getByRole('button', { name: 'Remove passkey: Used on iPhone' }).click();

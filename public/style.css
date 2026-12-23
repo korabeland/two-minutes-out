@@ -163,7 +163,7 @@ h2 { margin: calc(26 * var(--px)) 0 calc(4 * var(--px)); font-size: calc(20 * va
 #settings > p { color: var(--ink-2); font-weight: 500; line-height: 1.4; }
 #settings > .btn { margin-top: 28px; }
 #access { margin-inline: var(--gap); }
-#access h2:focus { outline: none; }
+:is(#access, #forget) h2:focus { outline: none; }
 #access :is(p, small) { text-wrap: pretty; }
 #access p { color: var(--ink-2); font-size: calc(15 * var(--px)); font-weight: 500; line-height: 1.35; }
 #access .next { margin-inline: 0; }
@@ -204,7 +204,7 @@ dialog::backdrop { background: rgb(5 8 14 / 0.42); }
 
 /* The question before a passkey is removed. */
 #forget { height: auto; max-height: calc(100% - 72px - env(safe-area-inset-top)); padding: 26px var(--gap) calc(24px + env(safe-area-inset-bottom)); }
-#forget h2 { margin: 0 0 8px; }
+#forget h2 { margin: 0 0 8px; scroll-margin-top: 26px; }
 #forget p { margin-top: 8px; font-weight: 500; line-height: 1.35; }
 #forget .btn { width: 100%; margin-top: 12px; }
 #forget div + .btn { margin-top: 24px; }
