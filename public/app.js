@@ -126,8 +126,7 @@ let routesKnown = false;
 function address() {
   const [, id, back] = /^#route-(\d+)(-back)?$/.exec(location.hash) ?? [];
   if (id) return { name: 'live', id: Number(id), turned: Boolean(back) };
-  const name = location.hash.slice(1);
-  return { name: ['rides', 'settings'].includes(name) ? name : 'routes' };
+  return { name: location.hash === '#settings' ? 'settings' : 'routes' };
 }
 
 const large = () => parseFloat(getComputedStyle(document.documentElement).fontSize) / 17 > 1.2;
@@ -209,7 +208,6 @@ function paint() {
   if (!signedIn || !screen) return;
   if (screen.name === 'routes') paintRoutes();
   if (screen.name === 'live') paintLive();
-  if (screen.name === 'rides') fillArt($('rides').querySelector('.art'), $('rides').clientWidth);
   tell();
   showAge();
 }
@@ -229,10 +227,6 @@ function go(moved = true) {
   for (const section of $('app').querySelectorAll('.screen')) section.hidden = section.id !== next.name;
   const section = $(next.name);
   section.querySelector('header').after($('message'));
-  for (const tab of $('tabs').children) {
-    if (tab.hash === (next.name === 'rides' ? '#rides' : '#routes')) tab.setAttribute('aria-current', 'page');
-    else tab.removeAttribute('aria-current');
-  }
   say();
   paint();
   if (!moved) return;

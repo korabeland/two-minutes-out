@@ -54,7 +54,7 @@ main { max-width: 480px; margin: 0 auto; }
 h1:focus { outline: none; }
 .aloud { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-.screen { padding: max(12px, env(safe-area-inset-top)) 0 calc(112px + env(safe-area-inset-bottom)); }
+.screen { padding: max(12px, env(safe-area-inset-top)) 0 calc(32px + env(safe-area-inset-bottom)); }
 .screen > :is(p, h2, .btn, form), #empty > :is(p, h2, .btn) { margin-inline: var(--gap); }
 header { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 2px var(--gap) 0; }
 h1 { flex: 1; min-width: 0; font-size: calc(34 * var(--px)); font-weight: 800; letter-spacing: -0.025em; line-height: 1.1; }
@@ -154,8 +154,8 @@ h2 { margin: calc(26 * var(--px)) 0 calc(4 * var(--px)); font-size: calc(20 * va
 .art .line-map { position: relative; }
 .art span { position: absolute; top: calc(var(--on-y) + 48px - 22px); left: calc(var(--on-x) - 14px); translate: 0 -100%; color: var(--ink-2); font-weight: 600; white-space: nowrap; }
 .art .off { top: calc(var(--off-y) + 48px - 22px); left: calc(var(--off-x) - 32px); }
-#empty h2, #rides h2 { margin-top: 44px; font-size: calc(29 * var(--px)); font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; }
-#empty p, #rides h2 + p { margin-top: 8px; color: var(--ink-2); font-weight: 500; line-height: 1.35; text-wrap: pretty; }
+#empty h2 { margin-top: 44px; font-size: calc(29 * var(--px)); font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; }
+#empty p { margin-top: 8px; color: var(--ink-2); font-weight: 500; line-height: 1.35; text-wrap: pretty; }
 #empty .btn { margin-top: 24px; }
 
 #settings h2 { margin-top: 30px; font-size: calc(24 * var(--px)); }
@@ -169,12 +169,6 @@ h2 { margin: calc(26 * var(--px)) 0 calc(4 * var(--px)); font-size: calc(20 * va
 #signin form { display: grid; gap: 10px; }
 #signin .label { font-size: calc(16 * var(--px)); font-weight: 600; }
 #signin .input { height: auto; min-height: calc(50 * var(--px)); padding: 8px 14px; border: 1.5px solid var(--ink-2); border-radius: 14px; font-size: max(16px, calc(17 * var(--px))); }
-
-#tabs { position: fixed; z-index: 5; left: 50%; bottom: calc(max(12px, env(safe-area-inset-bottom) - 10px)); translate: -50% 0; display: flex; padding: 4px; border: 1px solid var(--glass-line); border-radius: 32px; background: var(--glass); -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5); box-shadow: 0 6px 24px rgb(10 16 28 / 0.14); }
-/* The tabs keep one size: larger words here would take the room of the routes. */
-#tabs a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; width: 98px; height: 54px; border-radius: 28px; color: var(--ink-2); font-size: 13px; font-weight: 600; }
-#tabs svg { width: 22px; height: 22px; }
-#tabs [aria-current] { background: var(--ink); color: var(--paper); }
 
 /* The sheet for a new route. */
 dialog { position: fixed; inset: auto 0 0; width: 100%; max-width: 480px; height: calc(100% - 72px - env(safe-area-inset-top)); max-height: none; margin: 0 auto; padding: 0; border: 0; border-radius: 34px 34px 0 0; background: var(--paper); color: var(--ink); box-shadow: 0 -10px 50px rgb(0 0 0 / 0.35); overscroll-behavior: contain; }
@@ -230,7 +224,7 @@ dialog::backdrop { background: rgb(5 8 14 / 0.42); }
 .large .strip .end { font-size: calc(32 * var(--px)); }
 .large .strip em { font-size: calc(24 * var(--px)); }
 .large .strip small { display: none; }
-.large :is(#empty, #rides) h2 { font-size: calc(44 * var(--px)); }
+.large #empty h2 { font-size: calc(44 * var(--px)); }
 .large #settings h2 { font-size: calc(38 * var(--px)); }
 .large #signin h1 { font-size: calc(48 * var(--px)); }
 .large :is(#signin .label, #signin .input) { font-size: calc(28 * var(--px)); }

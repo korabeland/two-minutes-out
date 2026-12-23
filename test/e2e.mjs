@@ -100,7 +100,7 @@ async function sound(page, name) {
   const cut = await page.evaluate(() => {
     const words = [];
     const over = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
-    // The tabs float over a long page, and a sheet over the page behind it.
+    // An open sheet covers the page behind it.
     const sheet = document.querySelector('dialog[open]');
     const taken = [...(sheet ?? document).querySelectorAll('.ring')].map((ring) => ({ name: 'a ring', box: ring.getBoundingClientRect() })).filter(({ box }) => box.width);
     const all = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -112,7 +112,7 @@ async function sound(page, name) {
       const boxes = [...range.getClientRects()];
       if (boxes.some(({ left, right }) => left < 0 || right > innerWidth)) words.push(`runs off: ${text.data}`);
       if (/^\d* ?min$/.test(text.data) && boxes.length > 1) words.push(`broken in two: ${text.data}`);
-      if (text.parentElement.closest('#tabs') || (sheet && !sheet.contains(text))) continue;
+      if (sheet && !sheet.contains(text)) continue;
       // A line is measured taller than its letters, by an amount each font sets, and the big number taller than its room.
       const { top, bottom } = text.parentElement.getBoundingClientRect();
       const letters = parseFloat(getComputedStyle(text.parentElement).fontSize);
@@ -283,10 +283,6 @@ try {
   await phone.page.unroute('**/api/board*');
   await phone.page.reload();
 
-  await phone.page.getByRole('link', { name: 'Rides' }).click();
-  await sees(phone.page, 'No rides yet');
-  await soundInAll(phone.page, '08-rides');
-  await phone.page.getByRole('link', { name: 'Routes' }).click();
   await phone.page.getByRole('link', { name: 'Settings' }).click();
   await sees(phone.page.locator('#settings'), 'subject to change without notice');
   await soundInAll(phone.page, '09-settings');

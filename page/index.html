@@ -16,8 +16,6 @@
 <body>
   <i id="ruler" aria-hidden="true"></i>
   <svg id="icons" aria-hidden="true">
-    <symbol id="i-routes" viewBox="0 0 22 22"><path d="M2 6h5l8 9h5"/></symbol>
-    <symbol id="i-rides" viewBox="0 0 22 22"><path d="M3 5h12M3 11h16M3 17h8"/></symbol>
     <symbol id="i-settings" viewBox="0 0 22 22"><path d="M3 6h9M17 6h2M3 16h2M10 16h9M14.5 3.5v5M7.5 13.5v5"/></symbol>
     <symbol id="i-add" viewBox="0 0 22 22"><path d="M11 3v16M3 11h16"/></symbol>
     <symbol id="i-back" viewBox="0 0 22 22"><path d="M13.5 4l-7 7 7 7"/></symbol>
@@ -70,13 +68,6 @@
         <button class="btn go line" id="delete" type="button">Delete route</button>
       </section>
 
-      <section id="rides" class="screen" hidden>
-        <header><h1 tabindex="-1">Rides</h1></header>
-        <div class="art"><svg></svg><span class="on">Get on</span><span class="off">Get off</span></div>
-        <h2>No rides yet</h2>
-        <p>This app cannot save rides yet.</p>
-      </section>
-
       <section id="settings" class="screen" hidden>
         <header class="bar">
           <a class="round" href="#routes" aria-label="Back to routes"><svg><use href="#i-back"/></svg></a>
@@ -86,11 +77,6 @@
         <p>Data from WMATA, subject to change without notice. This app is not made or endorsed by WMATA.</p>
         <button class="btn go line" id="logout" type="button">Sign out</button>
       </section>
-
-      <nav id="tabs" aria-label="Screens">
-        <a href="#routes"><svg><use href="#i-routes"/></svg>Routes</a>
-        <a href="#rides"><svg><use href="#i-rides"/></svg>Rides</a>
-      </nav>
     </div>
   </main>
 
