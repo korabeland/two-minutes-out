@@ -1,0 +1,13 @@
+{
+  "name": "two-minutes-out",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-08-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  // Off so that nothing about a request, the Metro key included, is ever recorded.
+  "observability": { "enabled": false },
+  "assets": { "directory": "public", "binding": "ASSETS" },
+  "build": { "command": "node scripts/build.mjs" },
+  "durable_objects": { "bindings": [{ "name": "STORE", "class_name": "Store" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Store"] }]
+}

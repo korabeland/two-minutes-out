@@ -1,0 +1,167 @@
+// What the page shows for the saved routes, built from WMATA's answers.
+import { Network, type Leg } from './routes';
+import { Wmata, WmataError, type Prediction, type TravelInfo } from './wmata';
+
+export interface SavedRoute {
+  id: number;
+  from: string;
+  to: string;
+}
+
+const DAY = 24 * 60 * 60 * 1000;
+/** Short enough that data is never much older than one refresh; long enough for two devices to share a read. */
+const LIVE_FOR = 15_000;
+
+/** Storage that outlives the object's memory, which Cloudflare clears after seconds without a request. */
+export interface Kept {
+  get(key: string): { at: number; value: unknown } | null;
+  put(key: string, at: number, value: unknown): void;
+}
+
+/** Holds what was last read so that one WMATA request serves every device and route. */
+export class Board {
+  private cache = new Map<string, { at: number; value: Promise<unknown> }>();
+
+  constructor(
+    private readonly wmata: () => Wmata,
+    private readonly kept: Kept,
+    private readonly later: (work: Promise<unknown>) => void,
+  ) {}
+
+  private async read<T>(key: string, maxAge: number, now: number, load: () => Promise<T>) {
+    let entry = this.cache.get(key);
+    if (!entry || now - entry.at >= maxAge) {
+      entry = { at: now, value: load() };
+      this.cache.set(key, entry);
+      const failed = entry;
+      failed.value.catch(() => {
+        if (this.cache.get(key) === failed) this.cache.delete(key);
+      });
+    }
+    return { at: entry.at, value: (await entry.value) as T };
+  }
+
+  private async readAndKeep<T>(key: string, now: number, load: () => Promise<T>): Promise<T> {
+    const { value } = await this.read(key, LIVE_FOR, now, load);
+    this.kept.put(key, now, value);
+    return value;
+  }
+
+  /** The stored answer of a feed that changes rarely, however old, without waiting; a day-old one is read again. */
+  private stored<T>(key: string, now: number, load: () => Promise<T>): { value: T } | null {
+    const entry = this.kept.get(key);
+    if (!entry || now - entry.at >= DAY)
+      // A failed read leaves the stored answer in use, and the next request tries again.
+      this.later(this.readAndKeep(key, now, load).catch(() => {}));
+    return entry && { value: entry.value as T };
+  }
+
+  private async stations(now: number) {
+    const load = () => this.wmata().stations();
+    return this.kept.get('stations') ? this.stored('stations', now, load)!.value : this.readAndKeep('stations', now, load);
+  }
+
+  private async lines(now: number) {
+    const load = () => this.wmata().lineStations();
+    return this.kept.get('lines') ? this.stored('lines', now, load)!.value : this.readAndKeep('lines', now, load);
+  }
+
+  /** Read when a route is saved, so its first showing already has the time and fare. */
+  async learnTravel(from: string, to: string, now: number): Promise<void> {
+    // Travel time is extra: a failure must not undo the save.
+    await this.readAndKeep(`travel:${from}:${to}`, now, () => this.wmata().travelInfo(from, to)).catch(() => {});
+  }
+
+  async network(now: number): Promise<Network> {
+    const [stations, lines] = await Promise.all([this.stations(now), this.lines(now)]);
+    return new Network(stations, lines);
+  }
+
+  /** Stations for the add form, one entry for each physical station. */
+  async stationList(now: number): Promise<{ code: string; name: string }[]> {
+    const stations = await this.stations(now);
+    const byName = new Map<string, string>();
+    for (const s of [...stations].sort((a, b) => a.code.localeCompare(b.code)))
+      if (!byName.has(s.name)) byName.set(s.name, s.code);
+    return [...byName].map(([name, code]) => ({ code, name })).sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  async board(routes: SavedRoute[], now: number) {
+    const network = await this.network(now);
+    const wmata = this.wmata();
+    const planned = routes.map((route) => ({ route, legs: network.legs(route.from, route.to) }));
+    const starts = [...new Set(planned.flatMap((p) => network.codes(p.route.from)))].sort();
+    // Alerts and outages may fail alone and leave the trains; a key fault is the whole board's.
+    const optional = <T>(feed: Promise<T>) =>
+      feed.catch((error) => {
+        if (error instanceof WmataError && error.reason !== 'unavailable') throw error;
+        return null;
+      });
+    const [trains, incidents, outages] = await Promise.all([
+      this.read(`trains:${starts}`, LIVE_FOR, now, () => wmata.nextTrains(starts)),
+      optional(this.read('incidents', LIVE_FOR, now, () => wmata.incidents())),
+      optional(this.read('elevators', LIVE_FOR, now, () => wmata.elevatorOutages())),
+    ]);
+    const readAt = [trains, incidents, outages].flatMap((feed) => (feed ? [feed.at] : []));
+
+    return {
+      /** Age of the oldest live feed, which is what the page reports. */
+      // Timed now, not at the request, so waits for WMATA count toward the age.
+      ageSeconds: Math.round((Date.now() - Math.min(...readAt)) / 1000),
+      routes: planned.map(({ route, legs }) => {
+        const coming = legs?.[0] ? nextFor(network, legs[0], route, trains.value) : [];
+        // A train past its line's usual ends can be on a line the planned way does not name; its alerts count.
+        const lines = [...new Set([...(legs?.flatMap((l) => l.lines) ?? []), ...coming.map((t) => t.line)])];
+        const stops = new Set(
+          [route.from, route.to, ...(legs?.map((l) => l.from) ?? [])].flatMap((c) => network.codes(c)),
+        );
+        return {
+          id: route.id,
+          from: network.name(route.from),
+          to: network.name(route.to),
+          changes: (legs ?? []).slice(1).map((l) => network.name(l.from)),
+          travel:
+            this.stored<TravelInfo | null>(`travel:${route.from}:${route.to}`, now, () =>
+              wmata.travelInfo(route.from, route.to),
+            )?.value ?? null,
+          trains: coming,
+          // Null says the feed could not be read, which is not the same as nothing to report.
+          delays:
+            incidents &&
+            incidents.value
+              .filter((i) => i.lines.some((l) => lines.includes(l)))
+              .map((i) => ({ lines: i.lines, description: i.description })),
+          outages:
+            outages &&
+            outages.value
+              .filter((o) => stops.has(o.station))
+              .map((o) => ({ station: network.name(o.station), location: o.location, returns: o.returns })),
+        };
+      }),
+    };
+  }
+}
+
+const order = (min: string | null) => (min === 'BRD' ? -2 : min === 'ARR' ? -1 : min === null ? 999 : Number(min));
+
+function nextFor(network: Network, leg: Leg, route: SavedRoute, trains: Prediction[]) {
+  const here = network.codes(route.from);
+  const heading = trains
+    .filter((t) => here.includes(t.station))
+    .map((t) => ({ train: t, serves: network.serves(leg, t) }))
+    .filter((t) => t.serves !== 'no');
+  // Trains that end early are worth showing only when none goes all the way: the rider changes later.
+  const through = heading.some((t) => t.serves === 'yes');
+  return heading
+    .filter((t) => t.serves !== (through ? 'short' : 'yes'))
+    .sort((a, b) => order(a.train.min) - order(b.train.min))
+    .slice(0, 4)
+    .map(({ train, serves }) => ({
+      line: train.line,
+      destination: train.destinationName,
+      min: train.min,
+      cars: train.cars,
+      sure: serves !== 'unknown',
+      endsBefore: serves === 'short' ? network.name(leg.to) : null,
+    }));
+}

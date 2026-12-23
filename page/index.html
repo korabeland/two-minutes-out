@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-title" content="{{name}}">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+  <title>{{name}}</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icon-180.png">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main>
+    <h1>{{name}}</h1>
+    <p id="message" role="status" hidden></p>
+
+    <section id="signin" hidden>
+      <button id="login" type="button">Sign in with Face ID</button>
+      <button id="use-code" type="button">Use a setup code</button>
+      <form id="setup">
+        <label for="code">Setup code</label>
+        <input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+        <button>Create passkey</button>
+      </form>
+    </section>
+
+    <section id="app" hidden>
+      <p id="age"></p>
+      <div id="routes"></div>
+      <form id="add" hidden>
+        <h2>Save a route</h2>
+        <label for="from">From</label>
+        <select id="from" required></select>
+        <label for="to">To</label>
+        <select id="to" required></select>
+        <button>Save route</button>
+      </form>
+      <button id="logout" type="button">Sign out</button>
+    </section>
+
+    <footer>Data from WMATA, subject to change without notice. This app is not made or endorsed by WMATA.</footer>
+  </main>
+  <script src="/vendor/simplewebauthn.js"></script>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
