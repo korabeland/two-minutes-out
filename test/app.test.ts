@@ -1,10 +1,12 @@
 // Intent: the ask that saved routes show their next trains, delays and elevator outages,
 // that a stranger gets no page data, that a sign-in lasts at least 30 days, that a missing key
-// shows its own message, and that the key never reaches the browser.
+// shows its own message, and that the key never reaches the browser. From the map design: a route has
+// the owner's own name, its stations in riding order, and on its own screen the trains that are moving.
 import { abortAllDurableObjects, env, runInDurableObject, SELF } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SESSION_LIFE, type Env } from '../src/store';
 import { madeUpWmata } from './recorded';
+import { tripFeed } from './trips';
 
 const ORIGIN = 'https://metro.example';
 const TOKEN = 'ab'.repeat(32);
@@ -270,5 +272,113 @@ describe('saved routes', () => {
       return madeUpWmata(url, init);
     });
     expect((await board()).ageSeconds).toBe(10);
+  });
+
+  it('carry the name they were given, and take a new one when saved again', async () => {
+    await call('routes', 'POST', { from: 'A03', to: 'B03', name: ' Work ' });
+    await call('routes', 'POST', { from: 'B03', to: 'A03' });
+    const names = async () => (await board()).routes.map((r: any) => r.name);
+    expect(await names()).toEqual(['Work', null]);
+    await call('routes', 'POST', { from: 'A03', to: 'B03', name: 'Office' });
+    await call('routes', 'POST', { from: 'A03', to: 'B03' });
+    expect(await names()).toEqual(['Office', null]);
+    const long = await call('routes', 'POST', { from: 'A03', to: 'C05', name: 'x'.repeat(41) });
+    expect(await long.json()).toEqual({ error: 'long_name' });
+  });
+
+  // The published app already holds routes in the table as it was before names.
+  it('saved before routes had names are kept', async () => {
+    await runInDurableObject(store(), (_, state) => {
+      state.storage.sql.exec(`DROP TABLE routes;
+        CREATE TABLE routes (id INTEGER PRIMARY KEY AUTOINCREMENT, from_code TEXT NOT NULL, to_code TEXT NOT NULL,
+          from_name TEXT NOT NULL, to_name TEXT NOT NULL);
+        INSERT INTO routes (from_code, to_code, from_name, to_name) VALUES ('A03', 'B03', 'Prairie Fields', 'Nimbus Hill')`);
+    });
+    await abortAllDurableObjects();
+    await call('routes', 'POST', { from: 'C05', to: 'D08', name: 'Dinner' });
+    expect((await board()).routes.map((r: any) => [r.from, r.name])).toEqual([
+      ['Prairie Fields', null],
+      ['Pebble Circle', 'Dinner'],
+    ]);
+  });
+
+  it('give the stations of each part of the ride in order', async () => {
+    await call('routes', 'POST', { from: 'A03', to: 'F04' });
+    const [route] = (await board()).routes;
+    expect(route.legs.map((leg: any) => [leg.lines, leg.stops[0], leg.stops.length, leg.stops.at(-1)])).toEqual([
+      [['RD'], 'Prairie Fields', 4, 'Cedar Row'],
+      [['GR'], 'Cedar Row', 4, 'Basalt Point'],
+    ]);
+    const drawn = (await (await call('way?from=A03&to=F04')).json()) as any;
+    expect(drawn.legs).toEqual(route.legs);
+    expect((await call('way?from=A03&to=Z99')).status).toBe(404);
+  });
+
+  describe('opened on their own screen', () => {
+    /** A trip's calls: station, then seconds from now. */
+    const trip = (id: string, ...calls: [string, number][]) => ({ id, calls: calls.map(([s, t]) => [s, t / 60] as [string, number]) });
+    const sign = (station: string, end: string, name: string, min: string) => ({
+      LocationCode: station, Line: 'RD', DestinationCode: end, DestinationName: name, Min: min, Car: '8',
+    });
+    const metro = (trains: unknown[], trips: ReturnType<typeof trip>[]) =>
+      vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+        if (url.includes('/GetPrediction/')) {
+          const asked = url.split('/').at(-1)!.split(',');
+          return Promise.resolve(Response.json({ Trains: trains.filter((t: any) => asked.includes(t.LocationCode)) }));
+        }
+        if (url.endsWith('tripupdates.pb')) return Promise.resolve(new Response(tripFeed(trips, Date.now())));
+        return madeUpWmata(url, init);
+      });
+    const live = async (id: number, turned = false) =>
+      ((await (await call(`board?live=${id}${turned ? '&turned' : ''}`)).json()) as any).live;
+    const save = async (from: string, to: string) =>
+      ((await (await call('routes', 'POST', { from, to })).json()) as any).routes[0].id;
+
+    it('place each train at its coming stations, in step with the minutes shown', async () => {
+      const id = await save('A03', 'B02');
+      metro(
+        [sign('A03', 'B11', 'Oak Gate', '3'), sign('A03', 'B11', 'Oak Gate', '9'), sign('A03', 'A15', 'Yarrow Cmmns', '1')],
+        [
+          trip('riding', ['A01', 60], ['B01', 180], ['B02', 300], ['B11', 1500]),
+          // 40 seconds later than the sign says.
+          trip('next', ['A05', -30], ['A04', 100], ['A03', 220], ['A02', 340], ['A01', 460], ['B01', 580], ['B02', 700], ['B11', 1900]),
+          trip('far', ['A08', 120], ['A07', 220], ['A04', 420], ['A03', 540], ['A02', 660], ['B02', 1000], ['B11', 2200]),
+          trip('back', ['B02', 60], ['B01', 180], ['A01', 300], ['A02', 420], ['A03', 540], ['A15', 2100]),
+        ],
+      );
+      const shown = await live(id);
+      expect(shown.before).toEqual(['Isle Landing', 'Fennel Junction', 'Clover Way', 'Oak Junction']);
+      expect(shown.after).toEqual(['Nimbus Hill']);
+      expect(shown.trips).toEqual(['next', 'far']);
+      const at = Object.fromEntries(shown.moving.map((m: any) => [m.id, m.calls]));
+      expect(Object.keys(at)).toEqual(['riding', 'next', 'far']);
+      // Stations 0 to 3 come before the start, 4 is Prairie Fields and 8 is the end.
+      const near = (calls: number[][], expected: number[][]) => {
+        expect(calls.map(([station]) => station)).toEqual(expected.map(([station]) => station));
+        calls.forEach(([, seconds], i) => expect(Math.abs(seconds! - expected[i]![1]!)).toBeLessThanOrEqual(3));
+      };
+      near(at.riding, [[6, 60], [7, 180], [8, 300]]);
+      near(at.next, [[3, 60], [4, 180], [5, 300], [6, 420], [7, 540], [8, 660]]);
+      near(at.far.slice(0, 3), [[-1, 120], [0, 220], [3, 420]]);
+    });
+
+    it('turn around for the way home', async () => {
+      const id = await save('A03', 'B02');
+      metro([sign('B02', 'A15', 'Yarrow Cmmns', '4')], []);
+      const shown = await live(id, true);
+      expect([shown.from, shown.to, shown.turned]).toEqual(['Vista Park', 'Prairie Fields', true]);
+      expect(shown.trains.map((t: any) => t.min)).toEqual(['4']);
+      expect((await board()).routes[0].from).toBe('Prairie Fields');
+    });
+
+    it('still show the coming trains when only the trip times cannot be read', async () => {
+      const id = await save('A03', 'B02');
+      vi.stubGlobal('fetch', (url: string, init: RequestInit) =>
+        url.endsWith('tripupdates.pb') ? Promise.resolve(new Response('', { status: 500 })) : madeUpWmata(url, init),
+      );
+      const shown = await live(id);
+      expect(shown.trains.map((t: any) => t.min)).toEqual(['14', '25', '46']);
+      expect([shown.trips, shown.moving]).toEqual([[null, null, null], []]);
+    });
   });
 });
