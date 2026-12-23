@@ -23,7 +23,7 @@ GitHub Actions runs `npm run check` on every pull request and on pushes to `main
 
 ## Publishing
 
-Every push to `main` publishes the app by itself: once `npm run check` has passed on that commit, the `publish` job in the same workflow runs `npm run publish:app`. Nobody runs a command. If a check or the publish fails, the version already live stays up. Saved routes, sign-in and the Worker secrets are kept.
+Every push to `main` publishes the app by itself: once `npm run check` has passed on that commit, the `publish` job in the same workflow runs `npm run publish:app`. Nobody runs a command. If a check or the publish fails, the version already live stays up. Saved routes, rides and their audits, sign-in and the Worker secrets are kept, and a ride that is running goes on being followed.
 
 - Only `main` publishes, and only from this public repository. A merge replaces whatever is live, including a branch someone published by hand for a test.
 - Each version this job publishes is labelled with its commit. `npx wrangler deployments list` shows them, newest last.
@@ -34,7 +34,7 @@ To go back to the previous version:
 1. In the Cloudflare dashboard, open Workers & Pages > `two-minutes-out` > Deployments, choose the three dots beside the version you want, then Rollback. Or run `npx wrangler rollback`, which goes back one version.
 2. Revert the bad change on `main`. Until then the next merge publishes it again.
 
-Going back changes the code, not the stored data. Cloudflare refuses to go back across a change to `migrations` in `wrangler.jsonc`; fix such a version by merging a new change. If a secret has changed since the version you choose, Wrangler names it and asks before going on.
+Going back changes the code, not the stored data. Cloudflare refuses to go back across a change to `migrations` in `wrangler.jsonc`; fix such a version by merging a new change. If a secret has changed since the version you choose, Wrangler names it and asks before going on. After going back, `npx wrangler secret put` is refused until `main` publishes again.
 
 GitHub holds one key for this, `CLOUDFLARE_API_TOKEN`, with the account's ID beside it, in the repository's `production` environment. GitHub gives that environment to `main` only, so a pull request cannot read it even if it edits the workflow. The key can change this one Worker and nothing else in Cloudflare. To replace it, make a new account API token limited to this Worker, save it in that environment, then delete the old token in Cloudflare.
 
