@@ -14,7 +14,18 @@ const TRAIN = { long: 36, across: 20 };
 const text = ([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`;
 const lengths = (points) => points.slice(1).map(([x, y], i) => Math.hypot(x - points[i][0], y - points[i][1]));
 
-/** SVG path text through `points` with rounded corners, moved `aside` to its right. */
+const toward = ([x, y], [tx, ty], share) => [x + (tx - x) * share, y + (ty - y) * share];
+
+/** Each corner of `points` as the curve it is drawn as: where it begins, the corner itself, where it ends. */
+function curves(points, radius) {
+  const sides = lengths(points);
+  return points.slice(1, -1).map((corner, i) => {
+    const cut = Math.min(Array.isArray(radius) ? radius[i] : radius, sides[i] / 2, sides[i + 1] / 2);
+    return [toward(corner, points[i], cut / sides[i]), corner, toward(corner, points[i + 2], cut / sides[i + 1])];
+  });
+}
+
+/** SVG path text through `points` with rounded corners, moved `aside` to its right. `radius` may be a list, one for each corner. */
 export function path(points, aside = 0, radius = 16) {
   const normals = points.slice(1).map(([x, y], i) => {
     const [dx, dy] = [x - points[i][0], y - points[i][1]];
@@ -27,13 +38,39 @@ export function path(points, aside = 0, radius = 16) {
     const m = aside / (1 + a[0] * b[0] + a[1] * b[1]);
     return [x + m * (a[0] + b[0]), y + m * (a[1] + b[1])];
   });
-  const sides = lengths(moved);
-  const toward = ([x, y], [tx, ty], share) => [x + (tx - x) * share, y + (ty - y) * share];
-  const corners = moved.slice(1, -1).map((corner, i) => {
-    const cut = Math.min(radius, sides[i] / 2, sides[i + 1] / 2);
-    return `L${text(toward(corner, moved[i], cut / sides[i]))}Q${text(corner)} ${text(toward(corner, moved[i + 2], cut / sides[i + 1]))}`;
-  });
+  const corners = curves(moved, radius).map(([begins, corner, ends]) => `L${text(begins)}Q${text(corner)} ${text(ends)}`);
   return `M${text(moved[0])}${corners.join('')}L${text(moved.at(-1))}`;
+}
+
+/** The line that `path` draws, for a train to travel: its `length`, the place at a distance along it, and the distance at which it first comes `down` to a height. */
+export function track(points, radius) {
+  const steps = [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1];
+  const places = [
+    points[0],
+    ...curves(points, radius).flatMap(([begins, corner, ends]) => steps.map((t) => toward(toward(begins, corner, t), toward(corner, ends, t), t))),
+    points.at(-1),
+  ];
+  const upTo = [0];
+  for (const side of lengths(places)) upTo.push(upTo.at(-1) + side);
+  const length = upTo.at(-1);
+  return {
+    length,
+    at(distance) {
+      const s = Math.max(0, Math.min(length, distance));
+      const i = Math.max(1, upTo.findIndex((so) => so >= s));
+      const [from, to] = [places[i - 1], places[i]];
+      return {
+        at: toward(from, to, (s - upTo[i - 1]) / (upTo[i] - upTo[i - 1] || 1)),
+        turn: (Math.atan2(to[1] - from[1], to[0] - from[0]) * 180) / Math.PI,
+      };
+    },
+    down(height) {
+      const i = places.findIndex(([, y]) => y >= height);
+      if (i < 1) return i ? length : 0;
+      const [above, below] = [places[i - 1][1], places[i][1]];
+      return upTo[i - 1] + ((upTo[i] - upTo[i - 1]) * (height - above)) / (below - above);
+    },
+  };
 }
 
 /** The point at a share, 0 to 1, of the way along `points`. */
@@ -42,8 +79,7 @@ export function along(points, share) {
   let left = sides.reduce((sum, side) => sum + side, 0) * share;
   let i = 0;
   while (i < sides.length - 1 && left > sides[i]) left -= sides[i++];
-  const [[x, y], [tx, ty]] = [points[i], points[i + 1]];
-  return [x + ((tx - x) * left) / sides[i], y + ((ty - y) * left) / sides[i]];
+  return toward(points[i], points[i + 1], left / sides[i]);
 }
 
 /** The parallel strokes of one or more lines along the same points. */
@@ -223,7 +259,10 @@ const color = (line) => `var(--line-${Object.hasOwn(LINES, line ?? '') ? line : 
 
 const drawn = new WeakMap();
 
-/** Puts a drawing into `svg`. The same <svg> must be used each time, so that its trains glide to where they are now. */
+/**
+ * Puts a drawing into `svg`. The same <svg> must be used each time, so that its trains glide to where they are now.
+ * A train keeps the size it was made with; one of another size needs another id.
+ */
 export function draw(svg, picture) {
   const { width, height, strokes, dots, rings, trains, hollow } = picture;
   const still = JSON.stringify([width, height, strokes, dots, rings]);
@@ -239,8 +278,8 @@ export function draw(svg, picture) {
     svg.setAttribute('width', width);
     svg.setAttribute('height', height);
     svg.replaceChildren(
-      ...strokes.flatMap(({ d, line, width: w, dash }) => [
-        ...(line === 'YL' ? [node('path', { d, stroke: 'var(--line-YL-edge)', 'stroke-width': w + 2.5, 'stroke-dasharray': dash })] : []),
+      ...strokes.flatMap(({ d, line, width: w, dash, edge = 2.5 }) => [
+        ...(line === 'YL' ? [node('path', { d, stroke: 'var(--line-YL-edge)', 'stroke-width': w + edge, 'stroke-dasharray': dash })] : []),
         node('path', { d, stroke: color(line), 'stroke-width': w, 'stroke-dasharray': dash }),
       ]),
       ...dots.map(({ at: [cx, cy], r, line }) =>
@@ -254,16 +293,16 @@ export function draw(svg, picture) {
   }
   known.trains.setAttribute('class', hollow ? 'hollow' : '');
   const gone = new Set(known.byId.keys());
-  for (const { id, at: [x, y], turn, across: h = TRAIN.across } of trains) {
+  for (const { id, at: [x, y], turn, long: w = TRAIN.long, across: h = TRAIN.across, old } of trains) {
     let train = known.byId.get(id);
     if (!train) {
-      const w = TRAIN.long;
       train = node('g', { class: 'train' }, [
         node('rect', { x: -w / 2, y: -h / 2, width: w, height: h, rx: h * 0.42 }),
         node('path', { d: `M${w * 0.12} ${-h * 0.2}l${h * 0.2} ${h * 0.2}l${-h * 0.2} ${h * 0.2}` }),
       ]);
       known.byId.set(id, train);
     }
+    train.classList.toggle('hollow', Boolean(old));
     // Placed before it joins the page, so a new train appears where it is instead of gliding there.
     train.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) rotate(${Math.round(turn)}deg)`;
     if (!train.isConnected || train.parentNode !== known.trains) known.trains.append(train);

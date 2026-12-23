@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="/vendor/basecoat.css">
   <link rel="stylesheet" href="/line.css">
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/landing.css">
 </head>
 <body>
   <i id="ruler" aria-hidden="true"></i>
@@ -25,19 +26,115 @@
     <symbol id="i-signal" viewBox="0 0 20 20"><path d="M2.5 8a11 11 0 0 1 15 0M5.3 11.2a7 7 0 0 1 9.4 0M10 15v.01"/><path class="gap" d="M3 3l14 14"/><path d="M3 3l14 14"/></symbol>
   </svg>
 
-  <main>
+  <div id="landing" class="lp" hidden>
+    <div class="lp-page">
+      <svg class="lp-lines"></svg>
+      <header class="lp-name"><i></i><span>{{name}}</span></header>
+      <main>
+        <div class="lp-hero">
+          <h1>Just the next train</h1>
+          <p class="lp-lede">Live DC Metro train times for the trips you make, drawn like the map on a station wall. No ads.</p>
+          <div class="lp-act">
+            <button class="btn lp-go login" type="button">Sign in with Face ID</button>
+            <button class="btn lp-go" id="to-code" type="button" hidden>Set up sign-in</button>
+            <p class="lp-note" role="status"></p>
+          </div>
+        </div>
+
+        <section class="lp-stop lp-first" data-line="GR" aria-labelledby="lp-trips">
+          <div class="lp-scene" aria-hidden="true">
+            <div class="lp-num"><b>3</b><span>min<small>then 9, 15</small></span></div>
+          </div>
+          <div class="lp-rail" aria-hidden="true"><i class="a"></i><i class="b"></i><span class="a">Columbia Heights</span><span class="b">Navy Yard</span></div>
+          <div class="lp-say">
+            <h2 id="lp-trips">Your trips</h2>
+            <p>Save the trips you make. Each one is its own line, with the minutes big enough to read while you walk.</p>
+            <p class="aloud">Sample: the next Green Line train from Columbia Heights to Navy Yard is in 3 minutes, then 9 and 15.</p>
+          </div>
+        </section>
+
+        <section class="lp-stop" data-line="RD" aria-labelledby="lp-delays">
+          <div class="lp-say">
+            <h2 id="lp-delays">Delays</h2>
+            <p>When a line has trouble, its drawing breaks and Metro’s own words appear beside it. Elevators that are out at your stations are listed too.</p>
+            <p class="aloud">Sample: Red Line, delays toward Glenmont. The next train from Dupont Circle to Union Station is in 6 minutes, then 14 and 22.</p>
+          </div>
+          <div class="lp-scene" aria-hidden="true">
+            <div class="lp-tag warn"><svg><use href="#i-slow"/></svg><span>Delays toward Glenmont</span></div>
+            <div class="lp-num"><b>6</b><span>min<small>then 14, 22</small></span></div>
+          </div>
+          <div class="lp-rail" aria-hidden="true"><i class="a"></i><i class="b"></i><span class="a">Dupont Circle</span><span class="b">Union Station</span></div>
+        </section>
+
+        <section class="lp-stop" data-line="BL" aria-labelledby="lp-signal">
+          <div class="lp-say">
+            <h2 id="lp-signal">No signal</h2>
+            <p>Phones lose their signal underground. Trains turn hollow, the minutes turn gray, and you see how old they are.</p>
+            <p class="aloud">Sample: the next Blue Line train from Pentagon to Foggy Bottom is in about 4 minutes, last updated 2 minutes ago.</p>
+          </div>
+          <div class="lp-scene" aria-hidden="true">
+            <div class="lp-tag old"><svg><use href="#i-signal"/></svg><span>Updated 2 minutes ago</span></div>
+            <div class="lp-num old"><span>about</span><div><b>4</b><span>min<small>then 10, 16</small></span></div></div>
+          </div>
+          <div class="lp-rail" aria-hidden="true"><i class="a"></i><i class="b"></i><span class="a">Pentagon</span><span class="b">Foggy Bottom</span></div>
+        </section>
+
+        <section class="lp-stop" data-line="YL" aria-labelledby="lp-ads">
+          <div class="lp-say">
+            <h2 id="lp-ads">No ads</h2>
+            <p>None, and nothing that measures how you use the app. This frame stays empty.</p>
+          </div>
+          <div class="lp-frame">An ad would go here.</div>
+        </section>
+
+        <section class="lp-stop" data-line="SV" aria-labelledby="lp-later">
+          <div class="lp-say">
+            <h2 id="lp-later">Not open yet</h2>
+            <p>One more feature is planned.</p>
+          </div>
+          <ul class="lp-plan">
+            <li><i></i><h3>Buses</h3><p>Live times at the bus stops you use, beside your trains.</p></li>
+          </ul>
+        </section>
+
+        <section class="lp-stop lp-end" id="sign-in" data-line="OR" aria-labelledby="lp-sign-in">
+          <div class="lp-say">
+            <h2 id="lp-sign-in">Sign in</h2>
+            <p>This app is private for now. If it is yours, Face&nbsp;ID opens it.</p>
+          </div>
+          <div class="lp-do"><button class="btn lp-go login" type="button">Sign in with Face ID</button></div>
+          <div class="lp-more">
+            <p class="lp-note" role="status"></p>
+            <button class="btn" id="use-code" type="button" data-variant="link">Use a setup code</button>
+          </div>
+        </section>
+
+        <section class="lp-stop lp-end" id="set-up" data-line="OR" aria-labelledby="lp-set-up" hidden>
+          <div class="lp-say">
+            <h2 id="lp-set-up">Set up sign-in</h2>
+            <p>Enter the setup code, then create a passkey. After that, Face&nbsp;ID opens the app.</p>
+          </div>
+          <form class="lp-do" id="setup" novalidate>
+            <label class="label" for="code">Setup code</label>
+            <input class="input" id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+            <button class="btn lp-go">Create passkey</button>
+          </form>
+          <div class="lp-more"><p class="lp-note" role="status"></p></div>
+        </section>
+      </main>
+      <footer class="lp-foot">
+        <p>The times on this page are samples.</p>
+        <p>Data from WMATA, subject to change without notice. This app is not made or endorsed by WMATA.</p>
+      </footer>
+    </div>
+  </div>
+
+  <main id="inside">
     <p id="message" class="note plain aloud"><svg><use href="#i-signal"/></svg><span><span id="cause" role="status"></span><span id="since"></span></span></p>
 
-    <section id="signin" class="screen" hidden>
+    <section id="closed" class="screen" hidden>
       <header><h1>{{name}}</h1></header>
-      <svg id="signin-line"></svg>
-      <button id="login" class="btn go" type="button">Sign in with Face ID</button>
-      <button id="use-code" class="btn go line" type="button">Use a setup code</button>
-      <form id="setup">
-        <label class="label" for="code">Setup code</label>
-        <input class="input" id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
-        <button class="btn go">Create passkey</button>
-      </form>
+      <svg id="closed-line"></svg>
       <p class="fine">Data from WMATA, subject to change without notice. This app is not made or endorsed by WMATA.</p>
     </section>
 

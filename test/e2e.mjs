@@ -3,8 +3,11 @@
 // signal each show a plain message, and the key is never sent to the browser. From the approved map design:
 // each route is told by line, minutes and stations, delays and old times are told in words and by the line
 // and trains, nothing is cut off at the largest text, colors and labels pass an accessibility check, and
-// trains do not glide for a person who asked for less motion. And from the ask to end a lost phone's sign-in:
-// another device signs the phone out, removes its passkey so that it cannot come back, and stays signed in itself.
+// trains do not glide for a person who asked for less motion. From the ask to end a lost phone's sign-in: another
+// device signs the phone out, removes its passkey so that it cannot come back, and stays signed in itself. From
+// the approved landing page: whoever is not signed in gets it, ready for a first passkey or an earlier one,
+// whoever is signed in never sees it, its trains keep up with the reader, or stand still for a person who asked
+// for less motion, and a button answers where it was pressed.
 // Runs the Worker locally on made-up test responses, in Chrome with a virtual passkey device.
 // Set E2E_SHOTS to a folder to keep screenshots.
 import assert from 'node:assert/strict';
@@ -84,6 +87,8 @@ async function device(userAgent, credential) {
 /** The whole page, but an open sheet only as it stands on the screen: it covers no more than that. */
 const shot = async (page, name) =>
   shots && (await page.screenshot({ path: join(shots, `${name}.png`), fullPage: !(await page.locator('dialog[open]').count()) }));
+/** One at the top of the landing page, and one at its end. */
+const signIn = (page) => page.getByRole('button', { name: 'Sign in with Face ID' });
 const sees = (page, text) => page.getByText(text).first().waitFor({ timeout: 10_000 });
 /** A saved route, found by the sentence a screen reader says for it. */
 const route = (page, words) => page.getByRole('link', { name: words });
@@ -128,6 +133,11 @@ async function sound(page, name) {
       const boxes = [...range.getClientRects()];
       if (boxes.some(({ left, right }) => left < 0 || right > innerWidth)) words.push(`runs off: ${text.data}`);
       if (/^\d* ?min$/.test(text.data) && boxes.length > 1) words.push(`broken in two: ${text.data}`);
+      for (const { 0: word, index } of text.data.matchAll(/[^\s-]+/g)) {
+        range.setStart(text, index);
+        range.setEnd(text, index + word.length);
+        if (range.getClientRects().length > 1) words.push(`broken in two: ${word}`);
+      }
       if (sheet && !sheet.contains(text)) continue;
       // A line is measured taller than its letters, by an amount each font sets, and the big number taller than its room.
       const { top, bottom } = text.parentElement.getBoundingClientRect();
@@ -157,6 +167,12 @@ async function soundInAll(page, name) {
       await page.emulateMedia({ colorScheme });
       await page.evaluate((s) => (document.documentElement.style.fontSize = s), size);
       await page.waitForFunction((large) => document.documentElement.classList.contains('large') === large, Boolean(size));
+      // The landing page draws its map around the words, one frame after they have moved.
+      await page.waitForFunction(() => {
+        const words = document.querySelector('.lp-page');
+        const map = words.querySelector('.lp-lines');
+        return !words.offsetWidth || (Number(map.getAttribute('width')) === words.offsetWidth && Number(map.getAttribute('height')) === words.offsetHeight);
+      });
       await sound(page, `${name}-${size ? 'largest-' : ''}${colorScheme}`);
     }
   await page.evaluate(() => (document.documentElement.style.fontSize = ''));
@@ -188,8 +204,14 @@ try {
   const { name } = JSON.parse(readFileSync('app-name.json', 'utf8'));
   assert.equal(await phone.page.title(), name);
   assert.equal((await (await fetch(`${origin}/manifest.webmanifest`)).json()).short_name, name);
+  await phone.page.getByRole('button', { name: 'Set up sign-in' }).waitFor();
+  assert.equal(await signIn(phone.page).count(), 0, 'there is no passkey to sign in with yet');
+  await soundInAll(phone.page, '01-first-visit');
+  await phone.page.getByRole('button', { name: 'Set up sign-in' }).click();
+  await phone.page.locator('#code:focus').waitFor();
+  await phone.page.getByRole('button', { name: 'Create passkey' }).click();
+  await sees(phone.page, 'Enter the setup code first.');
   await phone.page.getByLabel('Setup code').fill('WRONG');
-  await shot(phone.page, '01-setup');
   await phone.page.getByRole('button', { name: 'Create passkey' }).click();
   await sees(phone.page, 'That setup code is wrong or already used.');
 
@@ -314,11 +336,76 @@ try {
   await phone.page.reload();
   await shows(phone.page, /Prairie Fields to Basalt Point/);
 
+  // Opened again while signed in, the app never shows the landing page, however long the check of the sign-in takes.
+  const again = await phone.context.newPage();
+  await again.addInitScript(() => {
+    const look = () => {
+      if (document.getElementById('landing')?.checkVisibility()) window.landed = true;
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  await again.route('**/api/auth/status', async (request) => {
+    await new Promise((r) => setTimeout(r, 500));
+    await request.continue();
+  });
+  await again.goto(origin);
+  await shows(again, /Prairie Fields to Basalt Point/);
+  assert.equal(await again.evaluate(() => 'landed' in window), false, 'someone signed in never sees the landing page');
+  await again.close();
+
   const mac = await device(MAC, await phone.passkey());
   await mac.page.goto(origin);
-  await mac.page.getByRole('button', { name: 'Sign in with Face ID' }).waitFor();
+  await signIn(mac.page).first().waitFor();
   await soundInAll(mac.page, '10-signed-out');
-  await mac.page.getByRole('button', { name: 'Sign in with Face ID' }).click();
+  // The narrowest phone, and the narrowest window with two columns.
+  for (const width of [320, 900]) {
+    await mac.page.setViewportSize({ width, height: 844 });
+    await soundInAll(mac.page, `10-signed-out-${width}`);
+  }
+  await mac.page.setViewportSize({ width: 390, height: 844 });
+
+  const counts = (minutes) => mac.page.waitForFunction((n) => document.querySelector('#landing .lp-num b').textContent === n, minutes, { timeout: 5_000 });
+  const scrollTo = (y) => mac.page.evaluate((top) => window.scrollTo(0, top), y);
+  /** Where the six trains have come to a stand. One that is still on its way moves within the time between two looks. */
+  const standing = async () => {
+    const look = () => mac.page.locator('#landing .train').evaluateAll((trains) => trains.map((train) => getComputedStyle(train).transform));
+    let before;
+    let now = await look();
+    for (let i = 0; i < 20 && String(now) !== String(before); i++) {
+      before = now;
+      await new Promise((r) => setTimeout(r, 300));
+      now = await look();
+    }
+    assert.equal(now.length, 6);
+    assert.deepEqual(now, before, 'the trains come to a stand');
+    return now;
+  };
+  await scrollTo(0);
+  await counts('3');
+  await standing();
+  await scrollTo(500);
+  await counts('1');
+  await mac.page.emulateMedia({ reducedMotion: 'reduce' });
+  await counts('3');
+  const still = await standing();
+  await scrollTo(1_500);
+  assert.deepEqual(await standing(), still, 'no train moves for a person who asked for less motion');
+  await mac.page.emulateMedia({ reducedMotion: null });
+
+  // Safari, unlike Chrome, does not by itself hold the view still while the page changes above it.
+  await mac.page.evaluate(() => (document.documentElement.style.overflowAnchor = 'none'));
+  await scrollTo(100_000);
+  await standing();
+  await mac.page.route('**/api/auth/login/options', (request) => request.abort());
+  const pressed = await signIn(mac.page).last().boundingBox();
+  await signIn(mac.page).last().click();
+  await mac.page.locator('#sign-in').getByText('No answer').waitFor();
+  await standing();
+  assert.deepEqual(await signIn(mac.page).last().boundingBox(), pressed, 'the button stays where it was pressed when its answer appears');
+  await mac.page.unroute('**/api/auth/login/options');
+
+  await signIn(mac.page).first().click();
   await shows(mac.page, /Prairie Fields to Basalt Point/);
 
   // Refreshes every 25 seconds while the page is visible, and not at all while it is hidden.
@@ -454,7 +541,7 @@ try {
 
   await phone.page.getByRole('link', { name: 'Settings' }).click();
   await phone.page.getByRole('button', { name: 'Sign out this device' }).click();
-  await phone.page.getByRole('button', { name: 'Sign in with Face ID' }).waitFor();
+  await signIn(phone.page).first().waitFor();
   assert.equal(await phone.page.locator('#route-list li').count(), 0, 'signing out clears the saved routes');
 
   // The phone need not hold an earlier passkey: a new setup code adds one for another device.
@@ -462,7 +549,7 @@ try {
   await serve({ WMATA_API_KEY: KEY, SETUP_CODE: `${CODE}-2` });
   const tablet = await device(IPAD);
   await tablet.page.goto(origin);
-  await tablet.page.getByRole('button', { name: 'Sign in with Face ID' }).waitFor();
+  await signIn(tablet.page).first().waitFor();
   await shot(tablet.page, '16-second-device');
   await tablet.page.getByRole('button', { name: 'Use a setup code' }).click();
   await tablet.page.getByLabel('Setup code').fill('mistyped');
@@ -470,7 +557,7 @@ try {
   await sees(tablet.page, 'That setup code is wrong or already used.');
   // Coming back after copying the code again rechecks the sign-in, which clears the message.
   await tablet.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  await tablet.page.getByText('That setup code is wrong or already used.').waitFor({ state: 'hidden' });
+  await tablet.page.locator('#landing').getByText('That setup code is wrong or already used.').waitFor({ state: 'hidden' });
   await tablet.page.getByLabel('Setup code').fill(`${CODE}-2`, { timeout: 5_000 });
   await shot(tablet.page, '17-second-device-code');
   await tablet.page.getByRole('button', { name: 'Create passkey' }).click();
@@ -478,7 +565,7 @@ try {
 
   // The phone is lost while signed in. Being shown again makes a page read at once.
   const wake = ({ page }) => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  const faceId = () => phone.page.getByRole('button', { name: 'Sign in with Face ID' });
+  const faceId = () => signIn(phone.page).first();
   await phone.page.reload();
   await faceId().click();
   await shows(phone.page, /Prairie Fields to Basalt Point/);
@@ -555,7 +642,7 @@ try {
   await tablet.page.getByRole('link', { name: 'Settings' }).click();
   await tablet.page.getByRole('button', { name: 'Sign out this device' }).click();
   await tablet.page.getByLabel('Setup code').waitFor();
-  assert.equal(await tablet.page.getByRole('button', { name: 'Sign in with Face ID' }).count(), 0, 'no Face ID button once no passkey is left');
+  assert.equal(await signIn(tablet.page).count(), 0, 'no Face ID button once no passkey is left');
 
   assert.ok(bodies.length > 10);
   assert.ok(bodies.every((body) => !body.includes(KEY)), 'no response carries the Metro key');
