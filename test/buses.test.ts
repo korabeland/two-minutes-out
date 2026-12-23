@@ -2,6 +2,7 @@
 // be found, saved with chosen buses (at most 20, apart from the routes), changed and removed; the answer gives live
 // bus times with destinations, the timetable's times where no bus is live; one read of the live feed serves 20
 // seconds and none is made while nobody looks; no past buses or looked-at stops are stored; buses fail alone.
+// A bus that ends its trip at the stop is left out, as nobody can board it; one that may go on is never hidden.
 // The stops, times and buses are made up.
 import { abortAllDurableObjects, env, runInDurableObject, SELF } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -142,7 +143,7 @@ describe('names', () => {
 describe('finding a stop', () => {
   it('lists every stop once, the two sides of a corner together', async () => {
     const { corners } = (await call('bus/stops')).body;
-    expect(corners).toHaveLength(22);
+    expect(corners).toHaveLength(23);
     expect(corners[0]).toEqual([
       '14th St and Park Rd NW',
       [
@@ -295,6 +296,78 @@ describe('the bus times', () => {
       ["L'Enfant Plaza", 51],
       ['LeDroit Park', 730],
     ]);
+  });
+
+  it('leave out a bus that ends its trip here, and keep every bus that may go on', async () => {
+    await save('9000004', ['C10', 'C12']);
+    const bus = (route: string, direction: number, start: string, min: number, rest: Partial<Arrival> = {}): Arrival => ({
+      stop: '9000004',
+      route,
+      direction,
+      start: `${start}:00`,
+      at: SECOND + min * 60,
+      ...rest,
+    });
+    arrivals = [
+      bus('C10', 0, '11:20', 2, { last: true }),
+      // Trips the timetable lacks: every C10 it lists in this direction ends here.
+      ...[3, 4, 6, 7, 8].map((min) => bus('C10', 0, `11:2${min}`, min, { last: true })),
+      // A loop's first call can be boarded and its last cannot.
+      bus('C12', 0, '11:55', 5, { again: SECOND + 22 * 60 }),
+      bus('C10', 1, '12:10', 10),
+      // The timetable ends this trip here, but the live feed has it going on.
+      bus('C10', 0, '11:35', 17),
+      // The feed looks no further ahead than these stops.
+      bus('C12', 0, '12:25', 35, { last: true }),
+      bus('C10', 1, '12:40', 40, { last: true }),
+      // A trip the timetable lacks, of a bus that both ends and goes on here.
+      bus('C12', 0, '12:33', 43, { last: true }),
+    ];
+    const [stop] = (await buses()).stops;
+    expect(stop.arrivals.map((a: any) => [a.bus, a.destination, a.min])).toEqual([
+      ['C12', 'Orchard Loop', 5],
+      ['C10', 'Harbor Point', 10],
+      ['C10', null, 17],
+      ['C12', 'Orchard Loop', 35],
+      ['C10', 'Harbor Point', 40],
+      ['C12', 'Orchard Loop', 43],
+    ]);
+
+    // With the loop's first call gone by, the feed lists only its last.
+    at(NOON + 20_000);
+    arrivals = [bus('C12', 0, '11:55', 22, { last: true }), bus('C10', 1, '12:25', 25)];
+    expect((await buses()).stops[0].arrivals).toMatchObject([{ bus: 'C10', min: 24 }]);
+  });
+
+  it('name only the buses that go on from here, by the timetable and at the stop’s corner', async () => {
+    await save('9000004', ['C10', 'C12']);
+    arrivals = [{ stop: '9000004', route: 'C10', direction: 0, start: '11:20:00', at: SECOND + 120, last: true }];
+    const [stop] = (await buses()).stops;
+    expect(stop).toMatchObject({ arrivals: [], direction: 'South' });
+    expect(stop.timetable.map((t: any) => [t.bus, t.destination, t.min])).toEqual([
+      ['C12', 'Orchard Loop', 5],
+      ['C10', 'Harbor Point', 10],
+      ['C10', 'Harbor Point', 25],
+      ['C12', 'Orchard Loop', 35],
+      ['C10', 'Harbor Point', 40],
+    ]);
+    expect((await call('bus/corner?stops=9000004')).body.sides).toMatchObject([
+      {
+        direction: 'South',
+        buses: [
+          { bus: 'C10', destinations: ['Harbor Point'] },
+          { bus: 'C12', destinations: ['Orchard Loop'] },
+        ],
+        next: null,
+      },
+    ]);
+  });
+
+  it('keep every live bus while the timetable cannot be read, as nothing then says which end here', async () => {
+    await save('9000004', ['C10']);
+    broken = [SCHEDULE];
+    arrivals = [{ stop: '9000004', route: 'C10', direction: 0, start: '11:20:00', at: SECOND + 120, last: true }];
+    expect((await buses()).stops[0].arrivals).toMatchObject([{ bus: 'C10', destination: null, min: 2 }]);
   });
 
   it('find last night’s buses after midnight', async () => {

@@ -72,7 +72,8 @@ export interface BusTrip {
 export interface BusScheduled extends BusTrip {
   /** Eastern time with no zone, such as 2026-12-24T00:10:08. */
   time: string;
-  headsign: string;
+  /** Where the trip goes on to from this stop: empty where it ends here, null where WMATA does not say. */
+  headsign: string | null;
   /** Such as NORTH. */
   heading: string;
 }
@@ -84,6 +85,8 @@ export interface BusArrival extends BusTrip {
   skipped: boolean;
   /** A vehicle is assigned to the trip. */
   assigned: boolean;
+  /** The feed lists no later stop. It looks about 45 minutes ahead, so a longer trip can still go on. */
+  last: boolean;
 }
 
 export class WmataError extends Error {
@@ -226,7 +229,7 @@ export class Wmata {
       direction: Number(a.DirectionNum),
       start: a.StartTime!.slice(11),
       time: a.ScheduleTime!,
-      headsign: a.TripHeadsign ?? '',
+      headsign: a.ScheduleTime === a.EndTime ? '' : a.TripHeadsign || null,
       heading: a.TripDirectionText ?? '',
     }));
   }
@@ -382,7 +385,8 @@ export function parseBusFeed(data: Uint8Array, stops: Iterable<string>): { time:
     }
     return found;
   };
-  const stopUpdate = (hits: { stop: string; at: number; skipped: boolean }[]) => {
+  type Hit = Pick<BusArrival, 'stop' | 'at' | 'skipped' | 'last'>;
+  const stopUpdate = (hits: Hit[]) => {
     const to = end();
     let arrival = 0;
     let departure = 0;
@@ -400,11 +404,13 @@ export function parseBusFeed(data: Uint8Array, stops: Iterable<string>): { time:
       } else if (tag === 40) skipped = varint() === 1;
       else skip(tag);
     }
-    if (stop) hits.push({ stop, at: arrival || departure, skipped });
+    const before = hits.at(-1);
+    if (before) before.last = false;
+    if (stop) hits.push({ stop, at: arrival || departure, skipped, last: true });
   };
   const tripUpdate = () => {
     const to = end();
-    const hits: { stop: string; at: number; skipped: boolean }[] = [];
+    const hits: Hit[] = [];
     let trip: [number, number] | null = null;
     let assigned = false;
     while (at < to) {
