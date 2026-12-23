@@ -1,0 +1,35 @@
+name: Checks
+
+# Runs the same gate as `npm run check` on every pull request and on main.
+# A pull request from a fork gets a read-only token and no repository secrets.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Only the token's read access to the repository is needed; nothing here writes.
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      # The browser journey runs the Worker on made-up WMATA replies in Google Chrome,
+      # which ubuntu-latest already has installed.
+      - run: npm run e2e

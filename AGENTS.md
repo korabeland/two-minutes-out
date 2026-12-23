@@ -17,6 +17,10 @@ There is no separate build step. Before it runs or publishes, Wrangler runs `scr
 
 The app's displayed name is only in `app-name.json`. The WMATA wording and the word "Metro" for the rail system are not the app's name.
 
+## GitHub checks
+
+GitHub Actions runs `npm run check` on every pull request and on pushes to `main`, from `.github/workflows/checks.yml`. It runs on GitHub's free standard runner with read-only repository permissions and no secrets, so it uses the made-up test key and the recorded replies in `test/fixtures/`. Pull requests from forks get the same checks with the same limits. The live Cloudflare publish is not part of these checks.
+
 ## Secrets
 
 The published app reads two Worker secrets. Set each with `npx wrangler secret put NAME`, which takes the value on standard input.
