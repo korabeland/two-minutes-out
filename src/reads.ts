@@ -20,7 +20,13 @@ export class Recent<Value> extends Map<string, Value> {
   }
 }
 
-/** Holds what was last read, so that one WMATA request serves everyone who asks for the same. */
+/** For the lists that are stored and read again once a day: how soon after a failed read the next may follow. */
+export const LIST_AGAIN = 60_000;
+
+/**
+ * Holds what was last read, so that one WMATA request serves everyone who asks for the same. A failure is held as
+ * long: friends could otherwise cause any number of reads while WMATA fails, and use up the owner's.
+ */
 export class Reads {
   private readonly held = new Recent<{ at: number; value: Promise<unknown> }>();
 
@@ -29,10 +35,6 @@ export class Reads {
     if (!entry || now - entry.at >= maxAge) {
       entry = { at: now, value: load() };
       this.held.set(key, entry);
-      const failed = entry;
-      failed.value.catch(() => {
-        if (this.held.get(key) === failed) this.held.delete(key);
-      });
     }
     return { at: entry.at, value: (await entry.value) as T };
   }
@@ -81,7 +83,8 @@ export class Pace {
 const FULL = 40;
 /**
  * One read comes back every five seconds, 17,280 a day. The reads everyone shares come to about 27,400 on a day with
- * someone always looking, so both stay under the 50,000 a day that WMATA is reported to allow.
+ * someone always looking, and 31,700 if every one of them fails, so both stay under the 50,000 a day that WMATA is
+ * reported to allow.
  */
 const COMES_BACK = 5_000;
 

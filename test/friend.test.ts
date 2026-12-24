@@ -2,7 +2,7 @@
 // owner's private link sees the same live times for trips that stay on their own phone and come with each request.
 // Nothing of the owner's is read or changed for them, nothing of theirs is stored, and no cookie is set. The server
 // keeps only the link's hash, an ended link stops at the next request, the limits are the owner's, one read serves
-// owner and friends, and friends' reads run out before they touch the owner's.
+// owner and friends, and friends' reads are capped, also while WMATA fails, so that they cannot use up the owner's.
 // The stations, stops and times are made up.
 import { abortAllDurableObjects, env, runInDurableObject, SELF } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -233,6 +233,45 @@ describe('reading WMATA', () => {
     await Promise.all([owner('board'), friend(secret, 'board', { saved: TRIPS })]);
     for (const path of [TRAINS, '/Incidents.svc/json/Incidents', '/Incidents.svc/json/ElevatorIncidents', FEED])
       expect([path, reads(path)]).toEqual([path, 1]);
+  });
+
+  it('is not asked more often for friends’ looks while it fails, with its lists missing or a day old', async () => {
+    const secret = await share();
+    const answering = globalThis.fetch;
+    let down = true;
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const reply = await answering(url, init);
+      return down ? new Response('down', { status: 503 }) : reply;
+    });
+    /** How often each address was read, without fares, which friends' allowance counts. */
+    const looks = async (times: number) => {
+      asked = [];
+      for (let i = 0; i < times; i++) for (const [path, body] of EVERY) await friend(secret, path, body);
+      const paths = asked.map((url) => url.pathname).filter((path) => ![FARE, SCHEDULE].includes(path));
+      return Object.fromEntries([...new Set(paths)].sort().map((path) => [path, reads(path)]));
+    };
+    const lists = { '/Bus.svc/json/jStops': 1, '/Rail.svc/json/jStations': 1, '/TrainPositions/StandardRoutes': 1 };
+    const live = {
+      '/Incidents.svc/json/ElevatorIncidents': 1,
+      '/Incidents.svc/json/Incidents': 1,
+      [TRAINS]: 1,
+      '/gtfs/rail-gtfsrt-tripupdates.pb': 1,
+      [FEED]: 1,
+    };
+    // Without the stations there is no telling which trains to show, so those are not read.
+    expect(await looks(5)).toEqual({ ...lists, [FEED]: 1 });
+
+    down = false;
+    vi.setSystemTime(NOON + 60_000);
+    expect(await looks(5)).toEqual({ ...lists, ...live });
+
+    down = true;
+    vi.setSystemTime(NOON + 86_460_000);
+    expect(await looks(5)).toEqual({ ...lists, ...live });
+
+    down = false;
+    vi.setSystemTime(NOON + 86_460_000 + 25_000);
+    expect((await friend(secret, 'board', { saved: TRIPS })).body.routes[0].trains.length).toBeGreaterThan(0);
   });
 
   it('runs out for friends and never for the owner, who does not wait behind them', { timeout: 30_000 }, async () => {

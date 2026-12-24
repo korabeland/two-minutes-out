@@ -1,6 +1,6 @@
 // What the page shows for the saved routes, built from WMATA's answers.
 import { follow, type Coming } from './live';
-import { Reads, WAIT, within, type Kept } from './reads';
+import { LIST_AGAIN, Reads, WAIT, within, type Kept } from './reads';
 import { Network, type Leg } from './routes';
 import { Wmata, WmataError, type Prediction, type TravelInfo } from './wmata';
 
@@ -32,7 +32,9 @@ export class Board {
   ) {}
 
   private async readAndKeep<T>(key: string, now: number, load: () => Promise<T>): Promise<T> {
-    const { value } = await (key.startsWith('travel:') ? this.travels : this.shared).read(key, LIVE_FOR, now, load);
+    const { value } = await (key.startsWith('travel:')
+      ? this.travels.read(key, LIVE_FOR, now, load)
+      : this.shared.read(key, LIST_AGAIN, now, load));
     this.kept.put(key, now, value);
     return value;
   }
@@ -41,7 +43,7 @@ export class Board {
   private stored<T>(key: string, now: number, load: () => Promise<T>): { value: T } | null {
     const entry = this.kept.get(key);
     if (!entry || now - entry.at >= DAY)
-      // A failed read leaves the stored answer in use, and the next request tries again.
+      // A failed read leaves the stored answer in use, and is tried again after a while.
       this.later(this.readAndKeep(key, now, load).catch(() => {}));
     return entry && { value: entry.value as T };
   }

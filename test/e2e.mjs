@@ -823,7 +823,7 @@ try {
   await page.setViewportSize({ width: 320, height: 700 });
   await soundInAll(page, '25-narrow-no-stop-list');
   await page.setViewportSize({ width: 390, height: 844 });
-  await metro();
+  await pass(60_000);
   await stopSheet.getByRole('button', { name: 'Try again' }).click();
   await box.fill('zebra');
   await sees(stopSheet, 'No stop matches. Try one street name, or a bus number.');
@@ -832,7 +832,7 @@ try {
   await soundInAll(page, '25-find-a-stop');
 
   // The next buses are told only while they are read, and a side without a bus to board is not offered.
-  await metro('down=bus-gtfsrt');
+  await pass(0, 'down=bus-gtfsrt');
   await pick('cloud', /^Cloud Ave and Rain St NW/);
   await sees(stopSheet, 'Live times are not available now.');
   assert.doesNotMatch(await southbound.textContent(), /min|No live bus/, 'an unread bus is not said to be missing');

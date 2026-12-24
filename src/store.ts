@@ -97,7 +97,7 @@ export class Store extends DurableObject<Env> {
     const later = (work: Promise<unknown>) => ctx.waitUntil(work);
     const shared = new Reads();
     const pace = new Pace();
-    this.feeds = new BusFeeds(wmata, kept, later);
+    this.feeds = new BusFeeds(wmata, kept, later, shared);
     this.answers = new Answers(
       new Board(wmata, kept, later, shared),
       new Buses(wmata, kept, later, this.feeds, pace),

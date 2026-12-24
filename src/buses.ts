@@ -9,7 +9,7 @@ import {
   type BusStop,
   type BusTrip,
 } from './wmata';
-import { Allowance, Pace, Recent, WAIT, within, type Kept } from './reads';
+import { Allowance, LIST_AGAIN, Pace, Recent, WAIT, within, type Kept, type Reads } from './reads';
 
 export interface SavedStop {
   stop: string;
@@ -213,7 +213,6 @@ const soonest = (coming: Coming[]) =>
 /** The stop list and the live feed. One read of each serves everyone, whichever stops they saved. */
 export class BusFeeds {
   private list: StopList | null = null;
-  private listRead: Promise<StopList> | null = null;
   private feed: { at: number; read: Promise<Heard> } | null = null;
   /** The latest good read of the live feed. Only in memory: no past arrivals are stored. */
   private last: { bytes: Uint8Array; time: number } | null = null;
@@ -222,23 +221,23 @@ export class BusFeeds {
     private readonly wmata: () => Wmata,
     private readonly kept: Kept,
     private readonly later: (work: Promise<unknown>) => void,
+    private readonly shared: Reads,
   ) {}
 
-  private readList(now: number): Promise<StopList> {
-    this.listRead ??= this.wmata()
-      .busStops()
-      .then((stops) => {
+  private async readList(now: number): Promise<StopList> {
+    const load = async () => {
+      try {
+        const stops = await this.wmata().busStops();
         // An empty list would report every saved stop as closed.
         if (!stops.length) throw new WmataError('unavailable');
         const list = stopList(now, corners(stops));
         this.kept.put('bus-stops', now, list.corners);
         return (this.list = list);
-      })
-      .catch((error) => {
+      } catch (error) {
         throw error instanceof WmataError ? error : new WmataError('unavailable');
-      })
-      .finally(() => (this.listRead = null));
-    return this.listRead;
+      }
+    };
+    return (await this.shared.read('bus-stops', LIST_AGAIN, now, load)).value;
   }
 
   /** Every stop by corner: the kept list, read again once a day. */
