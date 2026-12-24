@@ -1,4 +1,5 @@
 import { addSheet } from './add.js';
+import { countApp, countLanding, send, tally } from './count.js';
 import { accessLists } from './devices.js';
 import './landing.js';
 import { across, draw } from './line.js';
@@ -140,6 +141,7 @@ function leave(shown) {
 function showSignIn(hasPasskey) {
   const already = !landing.hidden;
   leave('landing');
+  countLanding(landing);
   for (const button of landing.querySelectorAll('.login')) button.hidden = !hasPasskey;
   $('to-code').hidden = hasPasskey;
   $('set-up').hidden = hasPasskey && !wantsCode;
@@ -258,6 +260,7 @@ function go(moved = true) {
     next = { name: 'routes' };
   }
   if (screen?.name === 'routes') scrolled = window.scrollY;
+  if (screen?.name !== next.name) tally('screen_opened', next.name);
   screen = next;
   for (const section of $('app').querySelectorAll('.screen')) section.hidden = section.id !== next.name;
   const section = $(next.name);
@@ -315,10 +318,11 @@ async function refresh() {
     live = answer.live;
     trouble = null;
     told = null;
+    send();
     failures = 0;
   } catch (error) {
     if (!stands()) return;
-    failures++;
+    if (!failures++) tally('times_failed', error.message);
     trouble = error.message;
   }
   paint();
@@ -348,6 +352,7 @@ async function start() {
     const signedInHere = !landing.hidden;
     signedIn = true;
     wantsCode = false;
+    countApp();
     reveal('app');
     go(signedInHere);
     await refresh();
@@ -359,6 +364,7 @@ async function start() {
       paint();
     }
     say(error.message);
+    if (!failures && landing.hidden) tally('times_failed', error.message);
     timer = setTimeout(start, delayAfter(++failures));
   }
 }
@@ -369,6 +375,7 @@ const sheet = addSheet({
   save: async (route) => {
     routes = (await api('routes', 'POST', route)).routes;
     paint();
+    tally('setup_finished');
     refresh();
   },
   // The page shows and reads out the route just saved; its times follow.
@@ -392,7 +399,10 @@ const access = accessLists({
   },
 });
 
-$('add-open').onclick = $('add-first').onclick = () => sheet.open();
+$('add-open').onclick = $('add-first').onclick = () => {
+  tally('screen_opened', 'add');
+  sheet.open();
+};
 
 $('turn').onclick = () => {
   history.replaceState(null, '', `#route-${screen.id}${screen.turned ? '' : '-back'}`);
@@ -417,9 +427,16 @@ function attemptAt(button, work) {
 for (const button of landing.querySelectorAll('.login'))
   button.onclick = () =>
     attemptAt(button, async () => {
-      const optionsJSON = await api('auth/login/options', 'POST', {});
-      const response = await startAuthentication({ optionsJSON });
-      await api('auth/login/verify', 'POST', { response });
+      tally('sign_in_pressed', button.closest('.lp-hero') ? 'top' : 'bottom');
+      try {
+        const optionsJSON = await api('auth/login/options', 'POST', {});
+        const response = await startAuthentication({ optionsJSON });
+        await api('auth/login/verify', 'POST', { response });
+      } catch (error) {
+        tally('sign_in_ended', error.name === 'NotAllowedError' ? 'cancelled' : error.message === 'unanswered' ? 'no_answer' : 'refused');
+        throw error;
+      }
+      tally('sign_in_ended', 'worked');
       await start();
     });
 

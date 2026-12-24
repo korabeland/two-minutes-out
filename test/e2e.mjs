@@ -7,11 +7,15 @@
 // device signs the phone out, removes its passkey so that it cannot come back, and stays signed in itself. From
 // the approved landing page: whoever is not signed in gets it, ready for a first passkey or an earlier one,
 // whoever is signed in never sees it, its trains keep up with the reader, or stand still for a person who asked
-// for less motion, and a button answers where it was pressed.
-// Runs the Worker locally on made-up test responses, in Chrome with a virtual passkey device.
+// for less motion, and a button answers where it was pressed. From the ask for analytics: each listed count
+// arrives, once for what happens once, holding nothing of a trip; a person who asked not to be tracked is not counted;
+// and the app works while PostHog does not answer.
+// Runs the Worker locally on made-up test responses, in Chrome with a virtual passkey device, and a stand-in
+// for PostHog that takes each request and never answers it.
 // Set E2E_SHOTS to a folder to keep screenshots.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { createServer as createHttpServer } from 'node:http';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
@@ -36,12 +40,35 @@ const port = await freePort();
 const inspector = await freePort();
 const origin = `http://localhost:${port}`;
 
+/** Every count the stand-in was sent, and each request as it came. */
+const counted = [];
+const requests = [];
+const posthog = createHttpServer((request) => {
+  let body = '';
+  request.on('data', (piece) => (body += piece));
+  request.on('end', () => {
+    requests.push(`${JSON.stringify(request.headers)}${body}`);
+    counted.push(...JSON.parse(body).batch);
+  });
+});
+await new Promise((r) => posthog.listen(0, '127.0.0.1', r));
+const counting = { POSTHOG_KEY: 'e2e-posthog-key', POSTHOG_HOST: `http://127.0.0.1:${posthog.address().port}` };
+async function until(check, name) {
+  for (let i = 0; i < 100 && !check(); i++) await new Promise((r) => setTimeout(r, 100));
+  assert.ok(check(), name);
+}
+/** One visit's counts, without what every one carries. */
+const visitOf = (visit) =>
+  counted
+    .filter(({ distinct_id }) => distinct_id === visit)
+    .map(({ event, properties: { $process_person_profile, $geoip_disable, country, ...rest } }) => [event, rest]);
+
 let server;
 async function serve(vars) {
   server = spawn(
     'node_modules/.bin/wrangler',
     ['dev', 'test/recorded-worker.ts', '--port', String(port), '--inspector-port', String(inspector), '--persist-to', state, '--show-interactive-dev-session=false',
-      ...Object.entries(vars).flatMap(([name, value]) => ['--var', `${name}:${value}`])],
+      ...Object.entries({ ...counting, ...vars }).flatMap(([name, value]) => ['--var', `${name}:${value}`])],
     { stdio: 'ignore', detached: true },
   );
   for (let i = 0; i < 200; i++) {
@@ -256,6 +283,8 @@ try {
   await shows(phone.page, 'Gym. Red Line to Oak Gate, 14 minutes, then 25 and 46 minutes. Prairie Fields to Basalt Point, change at Cedar Row for Green.');
   await sees(phone.page, 'Elevator out at Cedar Row');
   await sees(phone.page, /Updated \d+ seconds? ago/);
+  const saves = () => counted.filter(({ event }) => event === 'setup_finished').length;
+  await until(() => saves() === 1, 'a saved route is counted');
   await soundInAll(phone.page, '04-routes');
 
   await route(phone.page, /^Gym/).click();
@@ -365,6 +394,27 @@ try {
   }
   await mac.page.setViewportSize({ width: 390, height: 844 });
 
+  // A visit of its own, from a link on another site, read to its end.
+  // The typeface is late, as on a first visit, so the page stands undrawn for a while.
+  await mac.page.addInitScript(() => {
+    const load = document.fonts.load.bind(document.fonts);
+    document.fonts.load = (font) => new Promise((resolve) => setTimeout(resolve, 500)).then(() => load(font));
+  });
+  await mac.page.goto(origin, { referer: 'http://www.example.com/a-page?with=words' });
+  await signIn(mac.page).first().waitFor();
+  const reached = () => visitOf(counted.findLast(({ event, properties }) => event === 'landing_opened' && properties.from_site)?.distinct_id)
+    .filter(([event]) => event === 'section_reached')
+    .map(([, properties]) => properties.section);
+  // Longer than a batch waits: nothing below the first screen is read before anyone scrolls.
+  await new Promise((r) => setTimeout(r, 2500));
+  assert.deepEqual(reached(), [], 'no section is reached before scrolling');
+  const height = await mac.page.evaluate(() => document.documentElement.scrollHeight);
+  for (let y = 0; y < height; y += 400)
+    await mac.page.evaluate(async (top) => {
+      window.scrollTo(0, top);
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    }, y);
+
   const counts = (minutes) => mac.page.waitForFunction((n) => document.querySelector('#landing .lp-num b').textContent === n, minutes, { timeout: 5_000 });
   const scrollTo = (y) => mac.page.evaluate((top) => window.scrollTo(0, top), y);
   /** Where the six trains have come to a stand. One that is still on its way moves within the time between two looks. */
@@ -407,6 +457,18 @@ try {
 
   await signIn(mac.page).first().click();
   await shows(mac.page, /Prairie Fields to Basalt Point/);
+
+  const landed = () => counted.find(({ event, properties }) => event === 'landing_opened' && properties.from_site)?.distinct_id;
+  await until(() => visitOf(landed()).some(([event]) => event === 'screen_opened'), 'the visit that signed in was sent');
+  const visit = visitOf(landed());
+  const of = (name, key) => visit.filter(([event]) => event === name).map(([, properties]) => properties[key]);
+  assert.deepEqual(visit.find(([event]) => event === 'landing_opened')[1], { from_site: 'www.example.com', device: 'computer' });
+  assert.deepEqual(of('section_reached', 'section').sort(), ['ads', 'delays', 'later', 'sign-in', 'signal', 'trips']);
+  assert.deepEqual(of('sign_in_pressed', 'button'), ['bottom', 'top']);
+  assert.deepEqual(of('sign_in_ended', 'result'), ['no_answer', 'worked']);
+  assert.deepEqual(of('app_opened', 'opened_from'), ['browser']);
+  assert.deepEqual(of('screen_opened', 'screen'), ['routes']);
+  assert.equal(of('landing_opened', 'device').length, 1);
 
   // Refreshes every 25 seconds while the page is visible, and not at all while it is hidden.
   await mac.page.clock.install();
@@ -458,6 +520,11 @@ try {
   assert.equal(lost.rows[0], `about ${lost.number} min`);
   assert.ok(lost.alike, 'old minutes are as gray as the big number');
   await soundInAll(mac.page, '11-live-signal-lost');
+  // Two reads fail for want of a signal, which is one spell, told once the signal is back.
+  const failed = () => counted.filter(({ event }) => event === 'times_failed');
+  const before_ = failed().length;
+  await after(26_000);
+  await after(60_000);
   await mac.page.goBack();
   await shows(mac.page, /Red Line to Oak Gate, about 1[1-4] minutes/);
   assert.equal(await mac.page.locator('.hollow .train').count(), await mac.page.locator('.train').count(), 'old trains are hollow');
@@ -475,8 +542,12 @@ try {
   assert.ok(last.alike);
   await soundInAll(mac.page, '12-live-last-known');
   await mac.page.goBack();
+  assert.equal(failed().length, before_, 'nothing leaves without a signal');
   await mac.context.setOffline(false);
   await shows(mac.page, /Red Line to Oak Gate, 14 minutes/);
+  await until(() => failed().length > before_, 'the failure is sent once the signal is back');
+  await new Promise((r) => setTimeout(r, 500));
+  assert.deepEqual(failed().slice(before_).map(({ properties }) => properties.reason), ['no_signal']);
 
   // A page hidden while its first sign-in check is failing does not try again.
   await mac.page.evaluate(() => navigator.serviceWorker.ready);
@@ -520,6 +591,9 @@ try {
   await add(phone.page, 'Prairie Fields', 'Nimbus Hill');
   await save(phone.page);
   await shows(phone.page, /Oak Gate, 14 minutes.* Prairie Fields to Nimbus Hill/);
+  // The clock here is the test's, so it has to be run on for the batch to leave.
+  await phone.page.clock.runFor(2_000);
+  await until(() => saves() === 2, 'each saved route is counted');
   const doomed = route(phone.page, /Prairie Fields to Nimbus Hill/);
   await doomed.click();
   await phone.page.locator('#live .train').first().waitFor({ timeout: 10_000 });
@@ -643,6 +717,40 @@ try {
   await tablet.page.getByRole('button', { name: 'Sign out this device' }).click();
   await tablet.page.getByLabel('Setup code').waitFor();
   assert.equal(await signIn(tablet.page).count(), 0, 'no Face ID button once no passkey is left');
+  // Longer than a batch waits, so that whatever this signed-out page counted has been sent.
+  await new Promise((r) => setTimeout(r, 2500));
+
+  // A visit sends what it has counted as soon as it is hidden, unless the person asked not to be tracked.
+  for (const [asked, batches] of [[false, 1], [true, 0]]) {
+    const other = await device(MAC);
+    await other.page.addInitScript((value) => Object.defineProperty(navigator, 'globalPrivacyControl', { get: () => value }), asked);
+    let sent = 0;
+    other.context.on('request', (request) => request.url().endsWith('/api/count') && sent++);
+    await other.page.goto(origin);
+    await other.page.getByLabel('Setup code').waitFor();
+    await other.page.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await new Promise((r) => setTimeout(r, 500));
+    assert.equal(sent, batches, `batches sent when tracking is ${asked ? 'refused' : 'not refused'}`);
+    await other.context.close();
+  }
+
+  const events = ['app_opened', 'landing_opened', 'screen_opened', 'section_reached', 'setup_finished', 'sign_in_ended', 'sign_in_pressed', 'times_failed'];
+  assert.deepEqual([...new Set(counted.map(({ event }) => event))].sort(), events);
+  assert.equal(saves(), 2, 'one for each route saved');
+  // A sign-out and a new sign-in on the same page are neither another visitor nor another open of the app.
+  for (const events of Object.values(Object.groupBy(counted, ({ distinct_id }) => distinct_id))) {
+    const names = events.map(({ event }) => event);
+    assert.ok(names.filter((name) => name === 'app_opened').length <= 1, 'the app is opened once a visit');
+    const opened = names.indexOf('app_opened');
+    assert.ok(opened < 0 || !names.includes('landing_opened', opened), 'a sign-out is not another visitor');
+  }
+  const screens = new Set(counted.filter(({ event }) => event === 'screen_opened').map(({ properties }) => properties.screen));
+  assert.deepEqual([...screens].sort(), ['add', 'live', 'routes', 'settings']);
+  // No station, route name, code, key, cookie or browser name in anything sent.
+  assert.doesNotMatch(requests.join(), /Prairie|Basalt|Nimbus|Cedar|Gym|E2E-CODE|e2e-metro-key|cookie|session=|Mozilla|a-page|with=words/i);
 
   assert.ok(bodies.length > 10);
   assert.ok(bodies.every((body) => !body.includes(KEY)), 'no response carries the Metro key');
@@ -650,5 +758,7 @@ try {
 } finally {
   await browser.close();
   await stop();
+  posthog.closeAllConnections();
+  posthog.close();
   rmSync(state, { recursive: true, force: true });
 }

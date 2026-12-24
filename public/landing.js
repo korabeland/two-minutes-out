@@ -182,6 +182,7 @@ function layOut() {
   }
   map = { size, picture, ways };
   page.classList.add('drawn');
+  page.dispatchEvent(new Event('drawn'));
   if (still.matches) move();
   else run();
 }

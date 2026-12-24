@@ -20,6 +20,9 @@ export interface Env {
   ASSETS: Fetcher;
   WMATA_API_KEY?: string;
   SETUP_CODE?: string;
+  /** The PostHog project's key. Without it, nothing is counted. */
+  POSTHOG_KEY?: string;
+  POSTHOG_HOST?: string;
 }
 
 const DAY = 24 * 60 * 60 * 1000;
