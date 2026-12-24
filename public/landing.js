@@ -1,6 +1,6 @@
 // The map behind the landing page. Six lines come in together, and each turns off where the page tells of it, with
 // one train that keeps up with the reader. The words are laid out first; the lines are then drawn around them.
-import { draw, path, track } from './line.js';
+import { draw, path, road, track } from './line.js';
 
 /** The drawing by page width, in pixels. The styles in landing.css change at the same widths. */
 const SIZES = [
@@ -13,6 +13,8 @@ const SIZES = [
 const ORDER = ['OR', 'SV', 'YL', 'BL', 'RD', 'GR'];
 /** Stations between the two that are named. */
 const BETWEEN = { GR: 7, BL: 2 };
+/** The sample bus stop's buses, drawn by the app's own road. */
+const BUSES = [{ id: 'first', bus: 'D50', minutes: 4 }, { id: 'second', bus: 'D5X', minutes: 9 }];
 /** How far each train runs ahead of the reader or behind, as a share of the screen's height, so that they do not move as one. */
 const LEAD = { OR: -0.05, SV: 0.13, YL: -0.2, BL: 0.02, RD: -0.13, GR: 0.1 };
 
@@ -40,6 +42,21 @@ function words(element) {
   return [...range.getClientRects()].map((rect) => shifted(rect, left, top));
 }
 const shifted = (rect, x, y) => ({ left: rect.left - x, top: rect.top - y, right: rect.right - x, bottom: rect.bottom - y });
+
+/**
+ * The road of the section's bus stop, from `from` on past `to`, with the stop's square at `at`. It is drawn at the
+ * app's size and enlarged as a whole, to keep its shape beside the wider lines of a wide page.
+ */
+function roadTo(section, { from, at, level, to, scale }) {
+  const svg = find('.lp-road', section);
+  const rail = box(svg.parentElement);
+  // The road begins 10 to the left of its drawing and puts its square 55 short of the width it is given.
+  const left = from + 10 * scale;
+  const picture = road({ buses: BUSES }, (at - left) / scale + 55, (to - left) / scale);
+  draw(svg, picture);
+  svg.setAttribute('viewBox', `0 0 ${picture.width} ${picture.height}`);
+  svg.style.cssText = `left: ${left - rail.left}px; top: ${level - rail.top - 16 * scale}px; width: ${picture.width * scale}px; height: ${picture.height * scale}px`;
+}
 
 /** What `path` cuts off a corner that turns by 45 degrees, for an arc of this radius. */
 const cut = (radius) => radius * Math.tan(Math.PI / 8);
@@ -121,28 +138,13 @@ function layOut() {
       const room = target.left - x - step > long + 20;
       stop = (way) => (room ? way.length - 38 - long / 2 : way.down(level - step - long / 2 - 4));
     } else if (name === 'SV') {
-      const upright = width < 900;
-      const rings = all('.lp-plan i', section).map((place) => [box(place).left, box(place).top]);
-      const [[left, top]] = rings;
-      if (upright) {
-        level = top - ring * 2 - 14;
-        points = [start, bend, [x, level - step], [left, level - step + left - x], [left, top]];
-        stop = (way) => way.down(level - step - long / 2);
-      } else {
-        level = top;
-        points = [...turnOff(level), [left, level]];
-        stop = (way) => way.length - ring * 2 - long / 2 - 4;
-      }
-      const end = upright ? [left, Math.max(rings.at(-1)[1] + ring * 3, box(find('.lp-plan', section)).bottom)] : [width - size.left - line, top];
-      const [along, up] = upright ? [0, 1] : [1, 0];
-      rings.forEach(([rx, ry], n) => {
-        const [tx, ty] = rings[n + 1] ?? end;
-        const before = n + 1 < rings.length ? ring : line * 0.35;
-        over.push(stroke(dashes([rx + along * ring, ry + up * ring], [tx - along * before, ty - up * before], line * 1.05, line * 0.7)));
-      });
-      const half = line * 1.1;
-      over.push(stroke({ d: path([[end[0] - up * half, end[1] - along * half], [end[0] + up * half, end[1] + along * half]]), width: line * 0.7 }));
-      picture.rings.push(...rings.map((at) => ({ at, rx: ring - 1, ry: ring - 1, kind: 'planned' })));
+      // The train's line ends at a station, and the road to the bus stop goes on from there.
+      const [on, at] = all('.lp-rail i', section).map((place) => box(place).left);
+      level = box(find('.lp-rail i', section)).top;
+      points = [...turnOff(level), [on, level]];
+      picture.rings.push({ at: [on, level], rx: ring, ry: ring });
+      stop = (way) => way.length - ring - long / 2 - 5;
+      roadTo(section, { from: on + ring * 1.6, at, level, to: edge, scale: ring / 12 });
     } else if (name === 'YL') {
       const frame = box(find('.lp-frame', section));
       level = frame.bottom;

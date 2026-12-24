@@ -261,8 +261,8 @@ const paved = (points, dashes = points, dash = 7) => [
 ];
 const square = (at, half) => ({ at, rx: half, ry: half, corner: 3 });
 
-/** The road to a bus stop, left to right, with the buses on their way as far as they fit. */
-export function road(stop, width) {
+/** The road to a bus stop, left to right, with the buses on their way as far as they fit. The road itself runs on to `end`. */
+export function road(stop, width, end = width) {
   const y = 16;
   const x = width - 55;
   let edge = x - 14;
@@ -277,7 +277,7 @@ export function road(stop, width) {
     edge = at - half;
     return [{ id, at: [at, y], turn: 0, label: bus, ...size }];
   });
-  return { width, height: 32, strokes: paved([[-10, y], [width + 10, y]]), dots: [], rings: [square([x, y], 12)], trains, hollow: stop.hollow };
+  return { width, height: 32, strokes: paved([[-10, y], [end + 10, y]]), dots: [], rings: [square([x, y], 12)], trains, hollow: stop.hollow };
 }
 
 /** The road from a bus stop at `top` straight down, with one bus at each of the heights in `rows`. */

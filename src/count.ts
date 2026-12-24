@@ -21,7 +21,7 @@ const EVENTS: Record<string, (value: unknown, country?: string) => Properties | 
     if (device !== 'phone' && device !== 'computer') return null;
     return { from_site: site || undefined, device, country };
   },
-  section_reached: oneOf('section', ['trips', 'delays', 'signal', 'ads', 'later', 'sign-in', 'set-up']),
+  section_reached: oneOf('section', ['trips', 'delays', 'signal', 'ads', 'rides', 'sign-in', 'set-up']),
   sign_in_pressed: oneOf('button', ['top', 'bottom']),
   sign_in_ended: oneOf('result', ['worked', 'cancelled', 'refused', 'no_answer']),
   app_opened: oneOf('opened_from', ['home_screen', 'browser']),

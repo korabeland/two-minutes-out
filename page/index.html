@@ -35,8 +35,8 @@
       <header class="lp-name"><i></i><span>{{name}}</span></header>
       <main>
         <div class="lp-hero">
-          <h1>Just the next train</h1>
-          <p class="lp-lede">Live DC Metro train times for the trips you make, drawn like the map on a station wall. No ads.</p>
+          <h1>Just the next ride</h1>
+          <p class="lp-lede">Live DC Metro train and bus times for the trips you make, drawn like the map on a station wall. No ads.</p>
           <div class="lp-act">
             <button class="btn lp-go login" type="button">Sign in with Face ID</button>
             <button class="btn lp-go" id="to-code" type="button" hidden>Set up sign-in</button>
@@ -90,14 +90,17 @@
           <div class="lp-frame">An ad would go here.</div>
         </section>
 
-        <section class="lp-stop" data-line="SV" aria-labelledby="lp-later">
+        <section class="lp-stop" data-line="SV" aria-labelledby="lp-rides">
           <div class="lp-say">
-            <h2 id="lp-later">Not open yet</h2>
-            <p>One more feature is planned.</p>
+            <h2 id="lp-rides">Bus stops</h2>
+            <p>Save the stops you use. Each one is a road with its buses on the way, in the same list as your trips.</p>
+            <p class="aloud">Sample: the next bus at 14 St and Park Rd is the D50 to Federal Triangle, in 4 minutes, then D5X in 9 minutes and D50 in 16.</p>
           </div>
-          <ul class="lp-plan">
-            <li><i></i><h3>Buses</h3><p>Live times at the bus stops you use, beside your trains.</p></li>
-          </ul>
+          <div class="lp-scene" aria-hidden="true">
+            <div class="lp-num"><b>4</b><span>min<small>then D5X&nbsp;9, D50&nbsp;16</small></span></div>
+            <p class="lp-bus"><span class="plate">D50</span><span>to Federal Triangle</span></p>
+          </div>
+          <div class="lp-rail" aria-hidden="true"><i class="a"></i><i class="b"></i><svg class="lp-road"></svg><span class="b">14 St and Park Rd</span></div>
         </section>
 
         <section class="lp-stop lp-end" id="sign-in" data-line="OR" aria-labelledby="lp-sign-in">
