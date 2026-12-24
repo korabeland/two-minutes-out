@@ -1,0 +1,24 @@
+{
+  "address": "two-minutes-out.korabeland.workers.dev",
+  "seconds": 42,
+  "train": { "clover": 5.2, "leaveClover": 8.2, "oak": 12.2, "leaveOak": 14.2, "home": 20, "leaveHome": 22.4, "cobalt": 38.4 },
+  "scenes": {
+    "where": { "from": 0, "to": 4, "lines": ["Where is", "your train?"] },
+    "when": { "from": 4, "to": 8, "lines": ["A number tells", "you when."] },
+    "shows": { "from": 8, "to": 13, "lines": ["{{name}}", "shows you where."] },
+    "actual": { "from": 13, "to": 18, "lines": ["This is the", "actual train."], "note": "Placed between stations by Metro’s live times." },
+    "watch": { "from": 18, "to": 23, "lines": ["Watch it come to you,", "station by station."] },
+    "list": { "from": 23, "to": 30, "lines": ["Trains and buses,", "one list."] },
+    "ads": { "from": 30, "to": 35, "lines": ["No ads."] },
+    "end": {
+      "from": 35, "to": 42, "lines": ["{{name}}"], "invite": "See how it works", "note": "Private for now.",
+      "small": ["Sample trips and times.", "Data from WMATA, subject to change without notice.", "This app is not made or endorsed by WMATA."]
+    }
+  },
+  "you": "You",
+  "now": "Now",
+  "minutes": "min",
+  "stations": { "clover": "Clover Way", "oak": "Oak Junction", "home": "Prairie Fields" },
+  "rows": { "train": { "name": "Gym", "minutes": "2" }, "bus": { "name": "Cloud Ave bus", "minutes": "5", "buses": ["D70", "D74"] } },
+  "frame": "An ad would go here."
+}
