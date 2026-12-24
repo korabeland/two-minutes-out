@@ -259,8 +259,8 @@ dialog::backdrop { background: rgb(5 8 14 / 0.42); }
 #stop-box { display: block; width: auto; }
 #stop-box > svg { left: calc(var(--gap) + 14px); top: calc(26 * var(--px)); width: 22px; height: 22px; }
 #stop-box > .field { width: calc(100% - 2 * var(--gap)); padding-left: 44px; }
-/* A hint too long for its box is cut off. This one is 12.5 times as wide as its letters are tall, and its room is the phone's width less 102px. */
-#stop-search:placeholder-shown { font-size: min(var(--letters), (100vw - 102px) / 13); }
+/* A hint too long for its box is cut off. In the widest usual typefaces this one is 14 times as wide as its letters are tall, and its room is the phone's width less 92px. */
+#stop-search:placeholder-shown { padding-right: 4px; font-size: min(var(--letters), (100vw - 92px) / 14.1); }
 #stop-box > .field:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 /* The matches are the screen itself, not a list laid over it. */
 #stop-box [data-popover] { position: static; width: auto; max-width: none; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; opacity: 1; scale: none; translate: none; transition: none; }
