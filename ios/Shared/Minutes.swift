@@ -26,6 +26,19 @@ extension Text {
 }
 
 extension View {
-  /// "4 min" in every region. Some write "4 min.", and iOS goes by the region of the view, not of the format.
-  func minutesAsOnSigns() -> some View { environment(\.locale, Locale(identifier: "en_US")) }
+  /// For every region with minutes in it.
+  func minutesAsOnSigns() -> some View { modifier(AsOnSigns()) }
+}
+
+private struct AsOnSigns: ViewModifier {
+  @Environment(\.isLuminanceReduced) private var isDark
+
+  func body(content: Content) -> some View {
+    content
+      // While the screen is dark iOS draws the card for the minutes to come. If the phone wakes in the middle of
+      // that, whatever is not made anew here keeps showing one of those, such as "0 min".
+      .id(isDark)
+      // "4 min" in every region. Some write "4 min.", and iOS goes by the region of the view, not of the format.
+      .environment(\.locale, Locale(identifier: "en_US"))
+  }
 }
