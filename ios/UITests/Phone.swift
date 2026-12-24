@@ -13,6 +13,13 @@ class Journey: XCTestCase {
     XCUIDevice.shared.appearance = .light
   }
 
+  /// Leaves a working app on the phone, which keeps what a journey asked of the made-up server. A card left behind makes
+  /// iOS start the app by itself after the next install, before a journey can say which trains it wants.
+  override func tearDown() async throws {
+    open(firstTrainAt: 209)
+    openWork()
+  }
+
   /// Opens the app. The seconds from now say when a train leaves and, if ever, when the server stops answering.
   func open(firstTrainAt: Int, downFrom: Int? = nil, _ more: [String] = []) {
     app.launchArguments = ["-firstTrainAt", "\(firstTrainAt)", "-downFrom", downFrom.map(String.init) ?? "never"] + more

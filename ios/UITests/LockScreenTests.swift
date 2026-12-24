@@ -55,12 +55,6 @@ final class LockScreenTests: Journey {
     picture("lock-could-not-check")
   }
 
-  /// A card left behind makes iOS start the app by itself after the next install, before a journey can say which trains it wants.
-  override func tearDown() async throws {
-    open(firstTrainAt: 209)
-    openWork()
-  }
-
   private func showWork() {
     openWork()
     app.buttons["Show on Lock Screen"].tap()
