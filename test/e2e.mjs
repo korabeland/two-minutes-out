@@ -208,9 +208,11 @@ async function soundInAll(page, name) {
   await page.evaluate(() => (document.documentElement.style.fontSize = ''));
   await page.emulateMedia({ colorScheme: 'light' });
 }
+/** Waits for a reply under way: Playwright passes such a read on by itself when its route goes, and answering it again then ends the test. */
+const untold = (page) => page.unrouteAll({ behavior: 'wait' });
 /** Lets a test change what the server says about the routes, for days the made-up replies do not hold. */
 async function told(page, change) {
-  await page.unroute('**/api/board*');
+  await untold(page);
   await page.route('**/api/board*', async (request) => {
     const response = await request.fetch();
     const board = await response.json();
@@ -350,7 +352,7 @@ try {
   await soundInAll(phone.page, '07-narrow-signal-lost');
   await phone.context.setOffline(false);
   await phone.page.setViewportSize({ width: 390, height: 844 });
-  await phone.page.unroute('**/api/board*');
+  await untold(phone.page);
   await phone.page.reload();
 
   await phone.page.getByRole('link', { name: 'Settings' }).click();
