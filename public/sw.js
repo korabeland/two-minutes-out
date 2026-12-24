@@ -1,5 +1,5 @@
 // Keeps the empty page openable with no signal, so it can say so. Data under /api is never stored.
-const CACHE = 'shell-v4';
+const CACHE = 'shell-v5';
 const SHELL = [
   '/',
   '/atkinson-next.woff2',
@@ -8,6 +8,7 @@ const SHELL = [
   '/style.css',
   '/add.js',
   '/app.js',
+  '/count.js',
   '/devices.js',
   '/landing.js',
   '/line.js',

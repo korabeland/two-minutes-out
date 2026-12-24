@@ -5,3 +5,4 @@ node_modules/
 public/vendor/
 public/index.html
 public/manifest.webmanifest
+public/count.js

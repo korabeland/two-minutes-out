@@ -13,7 +13,7 @@ Needs Node 24 and, for the browser journey, Google Chrome.
 | Run locally on made-up test data | `npx wrangler dev test/recorded-worker.ts --var WMATA_API_KEY:any --var SETUP_CODE:LOCAL` |
 | Publish | Merge to `main` (see “Publishing”) |
 
-There is no separate build step. Before it runs or publishes, Wrangler runs `scripts/build.mjs`, which writes the libraries the page uses, `index.html` and the manifest into `public/`. Edit the sources in `page/`.
+There is no separate build step. Before it runs or publishes, Wrangler runs `scripts/build.mjs`, which writes the libraries the page uses, `index.html`, the manifest and a minified `count.js` into `public/`. Edit the sources in `page/`.
 
 The app's displayed name is only in `app-name.json`. The WMATA wording and the word "Metro" for the rail system and its buses are not the app's name.
 
@@ -40,10 +40,11 @@ GitHub holds one key for this, `CLOUDFLARE_API_TOKEN`, with the account's ID bes
 
 ## Secrets
 
-The published app reads two Worker secrets, which live only in Cloudflare and are never given to GitHub. Set each with `npx wrangler secret put NAME`, which takes the value on standard input.
+The published app reads three Worker secrets, which live only in Cloudflare and are never given to GitHub. Set each with `npx wrangler secret put NAME`, which takes the value on standard input.
 
 - `WMATA_API_KEY`: the owner's key from developer.wmata.com.
 - `SETUP_CODE`: a long random code that allows creating one passkey.
+- `POSTHOG_KEY`: the project key of the app's PostHog project. Without it, nothing is counted. The project's region is `POSTHOG_HOST` in `wrangler.jsonc`, and the project discards internet addresses and records no sessions.
 
 Never write either into a file in the repository, a command line, a log or a chat. Keep request logging (`observability`) off.
 
@@ -56,7 +57,8 @@ To shut out a lost phone, open Settings on another signed-in device and remove t
 - Free plan only: no paid feature and no payment details.
 - A `workers.dev` address only. Do not touch korabeland.com, its DNS or Vercel.
 - One request reads WMATA at most 50 times, the free plan's limit: `src/buses.ts` caps the timetables a page load reads.
-- Metrorail and Metrobus only. No ads, no analytics, no WMATA logo or map.
+- Metrorail and Metrobus only. No ads, no WMATA logo or map.
+- Analytics only as counts on the fixed list in `src/count.ts`, sent by the app's own server, never a station, route or ride. No PostHog script, no session recording, nothing stored on the device.
 - Test data is always made up. WMATA's terms (section 8(a)) appear to forbid sharing its data, so never commit replies copied from its feeds.
 - All WMATA reading stays in `src/wmata.ts`, which has no screen code.
 - No location, no following a bus, no bus alerts and no bus ride log. Store no past bus times: only saved stops, the stop list and saved stops' timetables of the current days.
@@ -69,6 +71,7 @@ To shut out a lost phone, open Settings on another signed-in device and remove t
 - `src/board.ts`, `src/routes.ts`: what each saved route shows. `src/live.ts`: where the trains of the open route are.
 - `src/buses.ts`, `src/bus-names.ts`: what each saved bus stop shows, the stop list for search and its tidied names.
 - `page/`, `public/`: the page. It holds no data.
+- `src/count.ts`, `page/count.js`: the anonymous counts. The server passes on only the events and values it lists.
 - `public/line.js` with `public/line.css`: the route line, the app's one custom drawing. It takes data and knows nothing of the page, so other pages can draw with it. Every bend is 45 degrees.
 - `public/landing.js` with `public/landing.css`: the page for anyone not signed in, with its map behind the words. Its times are samples and it asks the server for nothing. The empty frame under “No ads” is the one drawing with square corners instead of 45-degree bends. `public/app.js` shows it and runs its buttons.
 - `public/atkinson-next.woff2`: the landing page's typeface, Atkinson Hyperlegible Next, cut down to the characters it needs. Its license lies beside it. The app's own screens use the phone's typeface.

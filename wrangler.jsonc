@@ -6,6 +6,8 @@
   "preview_urls": false,
   // Off so that nothing about a request, the Metro key included, is ever recorded.
   "observability": { "enabled": false },
+  // Where counts go: the region of the PostHog project whose key is the POSTHOG_KEY secret.
+  "vars": { "POSTHOG_HOST": "https://us.i.posthog.com" },
   "assets": { "directory": "public", "binding": "ASSETS" },
   "build": { "command": "node scripts/build.mjs" },
   "durable_objects": { "bindings": [{ "name": "STORE", "class_name": "Store" }] },
