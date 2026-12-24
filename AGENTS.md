@@ -9,7 +9,7 @@ Needs Node 24 and, for the browser journey, Google Chrome.
 | Do | Command |
 | --- | --- |
 | Install | `npm install` |
-| Test everything | `npm run check` (types, unit tests, browser journey) |
+| Test everything | `npm run check` (types, unit tests and the two browser journey halves, all at once; fails if any one fails) |
 | Run locally on made-up test data | `npx wrangler dev test/recorded-worker.ts --var WMATA_API_KEY:any --var SETUP_CODE:LOCAL` |
 | Publish | Merge to `main` (see “Publishing”) |
 
@@ -97,4 +97,5 @@ The owner makes one private link in Settings, under “Share with a friend”, a
 - Station search and stop search are Basecoat's combobox. `scripts/build.mjs` copies it into `public/vendor/`. Basecoat's stylesheet has short class names of its own, such as `badge`, so look there before naming a new class.
 - A new file in `public/` that the page needs also goes in the list in `public/sw.js`, or the page does not open without a signal.
 - `test/fixtures/`: made-up replies in the formats of WMATA's feeds, used by every test. `test/trips.ts` makes up the train positions. The bus replies are in `test/bus-data.ts`, because their times follow the clock.
+- `scripts/check.mjs`: runs `npm run check`'s four parts side by side and prints each result. The browser journey is two halves, `test/e2e-routes.mjs` (routes and sign-in) and `test/e2e-buses.mjs` (bus stops). Each half has its own Worker, port and stored data, and signs in on its own new device; the shared helpers are in `test/e2e-support.mjs`.
 - `test/recorded-worker.ts`: the app on those replies. Its `/made-up` address chooses what stops answering, for example `/made-up?down=bus-gtfsrt`, and is not in the published app.
