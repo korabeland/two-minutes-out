@@ -325,9 +325,9 @@ div.side { color: var(--ink-2); }
 .large .bars i { width: 8px; }
 .large .lead { --number: 92; flex-wrap: wrap; row-gap: 12px; width: auto; margin: 20px var(--gap) 16px; }
 .large .lead .about, .large .lead .unit { font-size: calc(32 * var(--px)); }
-/* From 10:00 a time has four digits, and "last known" must still fit beside it, also on the narrowest phones. */
-.large .lead b.clock { font-size: min(var(--number) * 0.62 * var(--px), 15vw); }
-.large .lead .clock + .rest .unit { font-size: calc(26 * var(--px)); }
+/* From 10:00 a time has four digits, and "timetable" or "last known" must still fit beside it on the narrowest phones, also in a wide typeface. */
+.large .lead b.clock { font-size: min(var(--number) * 0.62 * var(--px), (100vw - 2 * var(--gap)) / 6.5); }
+.large .lead .clock + .rest .unit { font-size: min(26 * var(--px), (100vw - 2 * var(--gap)) / 13); }
 /* On the narrowest phones three digits leave no room for all three, and "min" must stay beside its number. */
 @media (max-width: 350px) { .large .lead .about { flex-basis: 100%; } }
 .large .lead .rest { display: contents; }
