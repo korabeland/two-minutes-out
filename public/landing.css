@@ -24,12 +24,11 @@
 .lp-page.drawn { opacity: 1; }
 .lp-page > :not(.lp-lines) { position: relative; }
 .lp main { max-width: none; }
-.lp :is(h1, h2, h3, p, ul) { margin: 0; padding: 0; }
+.lp :is(h1, h2, p) { margin: 0; padding: 0; }
 .lp :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
 
 .lp-lines { position: absolute; left: 0; top: 0; pointer-events: none; }
 .lp-lines .train { transition: none; }
-.lp-lines .planned { stroke: var(--line-SV); }
 .lp-lines .train rect { stroke-width: 2.4; }
 .lp-lines .train path { stroke-width: 2.2; }
 .lp-lines .train.hollow rect { stroke-width: 2.4; stroke-dasharray: 4.5 2.9; }
@@ -63,6 +62,10 @@
 .lp-num b { padding-bottom: 0.02em; font-size: min(calc(118 * var(--u)), 34cqi); font-weight: 800; letter-spacing: -0.05em; line-height: 0.74; }
 .lp-num span { font-size: min(calc(24 * var(--u)), 8cqi); line-height: 1.05; }
 .lp-num small { display: block; margin-top: 3px; color: var(--ink-2); font-size: min(calc(17 * var(--u)), 5.5cqi); font-weight: 600; letter-spacing: 0; white-space: nowrap; }
+/* A bus stop's later times name their buses, too long for one line in a narrow column. They wrap between buses. */
+[data-line='SV'] .lp-num small { white-space: normal; }
+/* The stop's name has its row to itself. */
+[data-line='SV'] .lp-rail span.b { width: auto; }
 .lp-num.old { flex-wrap: wrap; row-gap: 16px; color: var(--ink-2); }
 .lp-num.old > div { gap: 12px; max-width: 100%; }
 .lp-tag { --warn-paper: var(--paper); display: flex; align-items: center; gap: 8px; margin-bottom: 16px; font-size: calc(17 * var(--u)); font-weight: 700; line-height: 1.25; }
@@ -81,11 +84,10 @@
 
 .lp-frame { display: flex; align-items: flex-end; justify-content: center; height: 210px; margin: 34px 6px 0 22px; padding: 0 20px 34px; color: var(--ink-2); font-size: calc(17 * var(--u)); }
 
-.lp .lp-plan { display: grid; gap: 34px; margin-top: 44px; padding-left: 46px; list-style: none; }
-.lp-plan li { position: relative; }
-.lp-plan i { position: absolute; left: -24px; top: 13px; }
-.lp h3 { font-size: calc(25 * var(--u)); font-weight: 800; letter-spacing: -0.025em; line-height: 1.05; }
-.lp-plan p { max-width: 22em; margin-top: 6px; text-wrap: pretty; }
+.lp-bus { display: flex; align-items: center; gap: 8px; font-size: calc(18 * var(--u)); font-weight: 700; line-height: 1.25; }
+.lp .lp-bus { margin-top: 16px; }
+.lp-bus .plate { font-size: calc(17 * var(--u)); line-height: calc(21 * var(--u)); }
+.lp-road { position: absolute; pointer-events: none; }
 
 .lp-do { margin: 30px 0 0 12px; }
 .lp-more { margin: 14px 0 0 12px; }
@@ -151,6 +153,8 @@ form.lp-do .lp-go { margin-left: 12px; }
   .lp-num small { margin-top: 6px; font-size: min(calc(23 * var(--u)), var(--col) * 0.083); }
   .lp-tag { margin-bottom: 26px; font-size: calc(22 * var(--u)); }
   .lp-tag svg { width: calc(30 * var(--u)); height: calc(30 * var(--u)); }
+  .lp .lp-bus { margin-top: 26px; font-size: calc(22 * var(--u)); }
+  .lp-bus .plate { font-size: calc(21 * var(--u)); line-height: calc(26 * var(--u)); }
   .lp-rail { grid-column: 1 / -1; height: calc(66px + 54 * var(--u)); margin-top: 44px; font-size: min(calc(22 * var(--u)), var(--col) * 0.107); }
   .lp-rail i { top: 22px; }
   .lp-rail .a { left: calc(50% + 28px + 26px); }
@@ -166,13 +170,7 @@ form.lp-do .lp-go { margin-left: 12px; }
   .lp-first .lp-say { margin-top: 18px; }
 
   .lp-frame { max-width: none; height: 360px; margin: 0; padding-bottom: 60px; font-size: calc(20 * var(--u)); }
-  :is([data-line='YL'], [data-line='SV'], .lp-end) .lp-say { padding-bottom: 64px; }
-
-  [data-line='SV'] .lp-say { grid-column: 1 / -1; }
-  .lp .lp-plan { grid-column: 2; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 40px; margin: 0; padding: 46px 0 0; }
-  .lp-plan i { left: 26px; top: -46px; }
-  .lp h3 { font-size: calc(34 * var(--u)); }
-  .lp-plan p { margin-top: 10px; font-size: calc(20 * var(--u)); }
+  :is([data-line='YL'], .lp-end) .lp-say { padding-bottom: 64px; }
 
   /* The line comes in at half the height of the button, as low as the other lines run below their words. */
   .lp-do, form.lp-do { margin: 0 0 -34px; }

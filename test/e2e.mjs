@@ -7,7 +7,8 @@
 // device signs the phone out, removes its passkey so that it cannot come back, and stays signed in itself. From
 // the approved landing page: whoever is not signed in gets it, ready for a first passkey or an earlier one,
 // whoever is signed in never sees it, its trains keep up with the reader, or stand still for a person who asked
-// for less motion, and a button answers where it was pressed. From the approved bus plan: a person finds, saves, reads,
+// for less motion, and a button answers where it was pressed. From the ask that the landing page say the app shows
+// buses: it draws a saved bus stop's road with its buses. From the approved bus plan: a person finds, saves, reads,
 // changes and removes a bus stop beside the routes, no bus is offered that nobody can board, a bus that is not live is
 // named and never said to be missing when Metro was not heard, and trains and buses each fail alone, in words.
 // From the ask for analytics: each listed count arrives, once for what happens once, holding nothing of a trip or a
@@ -407,6 +408,11 @@ try {
     await soundInAll(mac.page, `10-signed-out-${width}`);
   }
   await mac.page.setViewportSize({ width: 390, height: 844 });
+  // The nearer bus is the nearer to the stop, which is at the right.
+  const buses = mac.page.locator('#landing .lp-road .train.bus');
+  await buses.nth(1).waitFor();
+  const placed = await buses.evaluateAll((all) => all.map((bus) => [bus.getBoundingClientRect().left, bus.textContent]));
+  assert.deepEqual(placed.sort(([a], [b]) => a - b).map(([, number]) => number), ['D5X', 'D50']);
 
   // A visit of its own, from a link on another site, read to its end.
   // The typeface is late, as on a first visit, so the page stands undrawn for a while.
@@ -433,7 +439,7 @@ try {
   const scrollTo = (y) => mac.page.evaluate((top) => window.scrollTo(0, top), y);
   /** Where the six trains have come to a stand. One that is still on its way moves within the time between two looks. */
   const standing = async () => {
-    const look = () => mac.page.locator('#landing .train').evaluateAll((trains) => trains.map((train) => getComputedStyle(train).transform));
+    const look = () => mac.page.locator('#landing .lp-lines .train').evaluateAll((trains) => trains.map((train) => getComputedStyle(train).transform));
     let before;
     let now = await look();
     for (let i = 0; i < 20 && String(now) !== String(before); i++) {
@@ -477,7 +483,7 @@ try {
   const visit = visitOf(landed());
   const of = (name, key) => visit.filter(([event]) => event === name).map(([, properties]) => properties[key]);
   assert.deepEqual(visit.find(([event]) => event === 'landing_opened')[1], { from_site: 'www.example.com', device: 'computer' });
-  assert.deepEqual(of('section_reached', 'section').sort(), ['ads', 'delays', 'later', 'sign-in', 'signal', 'trips']);
+  assert.deepEqual(of('section_reached', 'section').sort(), ['ads', 'delays', 'rides', 'sign-in', 'signal', 'trips']);
   assert.deepEqual(of('sign_in_pressed', 'button'), ['bottom', 'top']);
   assert.deepEqual(of('sign_in_ended', 'result'), ['no_answer', 'worked']);
   assert.deepEqual(of('app_opened', 'opened_from'), ['browser']);
