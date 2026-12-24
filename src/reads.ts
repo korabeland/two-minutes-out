@@ -52,7 +52,7 @@ export function within<T>(work: Promise<T>, ms: number): Promise<T | null> {
 }
 
 /** WMATA allows 10 requests a second, and a first look can need a timetable for every saved stop. */
-const SPACING = 110;
+export const SPACING = 110;
 /** Slower for friends, which leaves room in each second for the owner's trains, delays and live buses. */
 const FRIEND_SPACING = 250;
 
