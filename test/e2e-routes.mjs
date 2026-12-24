@@ -1,24 +1,21 @@
-// Intent: the ask that passkey sign-in works with a one-time setup code, routes survive a
-// republish and match on a second device, a stranger gets no page data, a missing key and no
-// signal each show a plain message, and the key is never sent to the browser. From the approved map design:
-// each route is told by line, minutes and stations, delays and old times are told in words and by the line
-// and trains, nothing is cut off at the largest text, colors and labels pass an accessibility check, and
-// trains do not glide for a person who asked for less motion. From the ask to end a lost phone's sign-in: another
-// device signs the phone out, removes its passkey so that it cannot come back, and stays signed in itself. From
-// the approved landing page: whoever is not signed in gets it, ready for a first passkey or an earlier one,
-// whoever is signed in never sees it, its trains keep up with the reader, or stand still for a person who asked
-// for less motion, and a button answers where it was pressed. From the ask that the landing page say the app shows
-// buses: it draws a saved bus stop's road with its buses. From the approved bus plan: a person finds, saves, reads,
-// changes and removes a bus stop beside the routes, no bus is offered that nobody can board, a bus that is not live is
-// named and never said to be missing when Metro was not heard, and trains and buses each fail alone, in words.
-// From the ask for analytics: each listed count arrives, once for what happens once, holding nothing of a trip or a
-// bus stop; a person who asked not to be tracked is not counted; and the app works while PostHog does not answer.
+// Routes and sign-in half of the browser journey. Intent: passkey sign-in works with a one-time setup code, routes
+// survive a republish and match on a second device, a stranger gets no page data, a missing key and no signal each show
+// a plain message, and the key is never sent to the browser. From the approved map design: each route is told by line,
+// minutes and stations, delays and old times are told in words and by the line and trains, nothing is cut off at the
+// largest text, colors and labels pass an accessibility check, and trains do not glide for a person who asked for less
+// motion. From the ask to end a lost phone's sign-in: another device signs the phone out, removes its passkey so that it
+// cannot come back, and stays signed in itself. From the approved landing page: whoever is not signed in gets it, ready
+// for a first passkey or an earlier one, whoever is signed in never sees it, its trains keep up with the reader, or stand
+// still for a person who asked for less motion, and a button answers where it was pressed. From the ask that the landing
+// page say the app shows buses: it draws a saved bus stop's road with its buses. From the ask for analytics: each listed
+// count arrives, once for what happens once, holding nothing of a trip; a person who asked not to be tracked is not
+// counted; and the app works while PostHog does not answer.
 // Runs the Worker locally on made-up test responses, in Chrome with a virtual passkey device, and a stand-in
-// for PostHog that takes each request and never answers it.
+// for PostHog that takes each request and never answers it. Shared helpers are in test/e2e-support.mjs.
 // Set E2E_SHOTS to a folder to keep screenshots.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { KEY, CODE, shots, state, freePort, port, inspector, origin, counted, requests, posthog, counting, until, visitOf, serve, stop, browser, bodies, IPHONE, IPAD, MAC, device, shot, signIn, sees, route, shows, add, save, axe, sound, soundInAll, untold, told, close } from './e2e-support.mjs';
+import { KEY, CODE, origin, counted, requests, until, visitOf, serve, stop, bodies, IPHONE, IPAD, MAC, device, shot, signIn, sees, route, shows, add, save, soundInAll, untold, told, close, wake } from './e2e-support.mjs';
 
 try {
   // A first install, before the key is set.
@@ -446,7 +443,6 @@ try {
   await shows(tablet.page, /Prairie Fields to Basalt Point/);
 
   // The phone is lost while signed in. Being shown again makes a page read at once.
-  const wake = ({ page }) => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   const faceId = () => signIn(phone.page).first();
   await phone.page.reload();
   await faceId().click();

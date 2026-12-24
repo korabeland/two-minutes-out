@@ -1,33 +1,20 @@
-// Intent: the ask that passkey sign-in works with a one-time setup code, routes survive a
-// republish and match on a second device, a stranger gets no page data, a missing key and no
-// signal each show a plain message, and the key is never sent to the browser. From the approved map design:
-// each route is told by line, minutes and stations, delays and old times are told in words and by the line
-// and trains, nothing is cut off at the largest text, colors and labels pass an accessibility check, and
-// trains do not glide for a person who asked for less motion. From the ask to end a lost phone's sign-in: another
-// device signs the phone out, removes its passkey so that it cannot come back, and stays signed in itself. From
-// the approved landing page: whoever is not signed in gets it, ready for a first passkey or an earlier one,
-// whoever is signed in never sees it, its trains keep up with the reader, or stand still for a person who asked
-// for less motion, and a button answers where it was pressed. From the ask that the landing page say the app shows
-// buses: it draws a saved bus stop's road with its buses. From the approved bus plan: a person finds, saves, reads,
-// changes and removes a bus stop beside the routes, no bus is offered that nobody can board, a bus that is not live is
-// named and never said to be missing when Metro was not heard, and trains and buses each fail alone, in words.
-// From the ask to share the app with a friend: the owner makes one private link, hands it out and ends it; whoever opens
-// it saves trips on their own phone with no sign-in, sees none of the owner's, is asked for the Home Screen first in
-// Safari, and keeps their trips when the link ends. The link's secret is in no address asked for and in no count.
-// From the ask for analytics: each listed count arrives, once for what happens once, holding nothing of a trip or a
-// bus stop; a person who asked not to be tracked is not counted; and the app works while PostHog does not answer.
+// Bus stops half of the browser journey. Intent: a person finds, saves, reads, changes and removes a bus stop beside
+// the routes; no bus is offered that nobody can board; a bus that is not live is named and never said to be missing when
+// Metro was not heard; trains and buses each fail alone, in words; and no count tells that a bus stop was saved or
+// opened, or which. The half begins with a sign-in on a new device, which uses a one-time setup code. From the ask to
+// share the app with a friend: the owner makes one private link, hands it out and ends it; whoever opens it saves trips
+// on their own phone with no sign-in, sees none of the owner's, is asked for the Home Screen first in Safari, and keeps
+// their trips when the link ends. The link's secret is in no address asked for and in no count.
 // Runs the Worker locally on made-up test responses, in Chrome with a virtual passkey device, and a stand-in
-// for PostHog that takes each request and never answers it.
+// for PostHog that takes each request and never answers it. Shared helpers are in test/e2e-support.mjs.
 // Set E2E_SHOTS to a folder to keep screenshots.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { KEY, CODE, shots, state, freePort, port, inspector, origin, counted, requests, posthog, counting, until, visitOf, serve, stop, browser, bodies, IPHONE, IPAD, MAC, device, shot, signIn, sees, route, shows, add, save, axe, sound, soundInAll, untold, told, close } from './e2e-support.mjs';
+import { KEY, CODE, origin, until, serve, bodies, IPHONE, device, signIn, sees, route, shows, add, save, soundInAll, wake, close } from './e2e-support.mjs';
 
 try {
-  // Bus stops, beside the route saved before. From here the made-up Metro is told what to leave unanswered.
+  // Bus stops, beside a route this half saves itself. Metro is told from here what to leave unanswered.
   await serve({ WMATA_API_KEY: KEY, SETUP_CODE: `${CODE}-3` });
   const metro = (what = '') => fetch(`${origin}/made-up?${what}`);
-  const wake = ({ page }) => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   const rider = await device(IPHONE);
   const { page } = rider;
   /** The name and value of each count this page sends. */

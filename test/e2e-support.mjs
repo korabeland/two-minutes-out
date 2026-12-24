@@ -13,25 +13,25 @@ import { chromium } from 'playwright-core';
 
 export const KEY = 'e2e-metro-key';
 export const CODE = 'E2E-CODE';
-export const shots = process.env.E2E_SHOTS;
-export const state = mkdtempSync(join(tmpdir(), 'two-minutes-out-e2e-'));
+const shots = process.env.E2E_SHOTS;
+const state = mkdtempSync(join(tmpdir(), 'two-minutes-out-e2e-'));
 
-export const freePort = () =>
+const freePort = () =>
   new Promise((resolve) => {
     const probe = createServer().listen(0, () => {
       const { port } = probe.address();
       probe.close(() => resolve(port));
     });
   });
-export const port = await freePort();
+const port = await freePort();
 // Left to choose it themselves, two local Workers that start at the same moment take the same one, and one of them quits.
-export const inspector = await freePort();
+const inspector = await freePort();
 export const origin = `http://localhost:${port}`;
 
 /** Every count the stand-in was sent, and each request as it came. */
 export const counted = [];
 export const requests = [];
-export const posthog = createHttpServer((request) => {
+const posthog = createHttpServer((request) => {
   let body = '';
   request.on('data', (piece) => (body += piece));
   request.on('end', () => {
@@ -40,7 +40,7 @@ export const posthog = createHttpServer((request) => {
   });
 });
 await new Promise((r) => posthog.listen(0, '127.0.0.1', r));
-export const counting = { POSTHOG_KEY: 'e2e-posthog-key', POSTHOG_HOST: `http://127.0.0.1:${posthog.address().port}` };
+const counting = { POSTHOG_KEY: 'e2e-posthog-key', POSTHOG_HOST: `http://127.0.0.1:${posthog.address().port}` };
 export async function until(check, name) {
   for (let i = 0; i < 100 && !check(); i++) await new Promise((r) => setTimeout(r, 100));
   assert.ok(check(), name);
@@ -72,7 +72,7 @@ export async function stop() {
   await gone;
 }
 
-export const browser = await chromium.launch({ channel: 'chrome' });
+const browser = await chromium.launch({ channel: 'chrome' });
 export const bodies = [];
 /** What each browser says of itself, as Safari does. */
 export const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1';
@@ -99,6 +99,8 @@ export async function device(userAgent, credential) {
   const passkey = async () => (await cdp.send('WebAuthn.getCredentials', { authenticatorId })).credentials[0];
   return { context, page, passkey, hold };
 }
+/** Brings a device back to the page, as switching to its tab does, so that it reads at once. */
+export const wake = ({ page }) => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
 /** The whole page, but an open sheet only as it stands on the screen: it covers no more than that. */
 export const shot = async (page, name) =>
   shots && (await page.screenshot({ path: join(shots, `${name}.png`), fullPage: !(await page.locator('dialog[open]').count()) }));
@@ -121,9 +123,9 @@ export async function add(page, from, to, name) {
 }
 export const save = (page) => page.getByRole('button', { name: 'Save route' }).click();
 
-export const axe = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
+const axe = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
 /** Checks one screen as it stands: labels and contrast, and that every word is inside the page, whole and clear of the rest. */
-export async function sound(page, name) {
+async function sound(page, name) {
   // A button fades from one theme's colors to the other's, and is neither until it is done. A fade that turns back
   // midway, as when a sheet opens over the button just pressed, ends early and another follows it.
   await page.evaluate(async () => {
