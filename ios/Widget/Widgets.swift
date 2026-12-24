@@ -43,8 +43,12 @@ struct NextTrainCard: Widget {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
               LineName(state: context.state)
               Spacer(minLength: 4)
-              Known(context: context)
-              Then(state: context.state)
+              // Beside the end station there is room for only one of the two.
+              if context.isStale || context.state.here != nil || context.state.then == nil {
+                Known(context: context)
+              } else {
+                Then(state: context.state)
+              }
             }
             Rest(context: context)
           }
