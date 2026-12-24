@@ -1,12 +1,12 @@
 import { addSheet } from './add.js';
-import { count, countOnce, hasCounted, send } from './count.js';
+import { countApp, countLanding, send, tally } from './count.js';
 import { accessLists } from './devices.js';
 import './landing.js';
 import { across, draw } from './line.js';
 import { age, delayAfter } from './refresh.js';
 import { fillArt, routeBlock, routeScreen } from './screens.js';
 import { clock, coming, LAST_KNOWN_AFTER, lead, untimed } from './trains.js';
-import { count as plural, notices } from './words.js';
+import { count, notices } from './words.js';
 
 const { sendSignal, startAuthentication, startRegistration } = window.SimpleWebAuthnBrowser;
 const $ = (id) => document.getElementById(id);
@@ -76,7 +76,7 @@ function tell() {
   else if (trouble && (!last || !(trouble in CAUSES))) cause = explain(trouble);
   else if (trouble && gone) {
     cause = CAUSES[trouble];
-    since = ` for ${plural(Math.floor((now - readAt) / 60_000), 'minute')}. Showing the last known times.`;
+    since = ` for ${count(Math.floor((now - readAt) / 60_000), 'minute')}. Showing the last known times.`;
   } else if (trouble) [cause, since] = [`${CAUSES[trouble]}.`, last];
   else if (gone) since = `Showing the last known times.${last}`;
   // Only the cause is announced, so a screen reader is not told each minute how long it has been.
@@ -141,11 +141,7 @@ function leave(shown) {
 function showSignIn(hasPasskey) {
   const already = !landing.hidden;
   leave('landing');
-  // A sign-out is not another visitor.
-  if (!hasCounted('app_opened')) {
-    const site = document.referrer ? new URL(document.referrer).hostname : '';
-    countOnce('landing_opened', [site === location.hostname ? '' : site, matchMedia('(pointer: coarse)').matches ? 'phone' : 'computer']);
-  }
+  countLanding(landing);
   for (const button of landing.querySelectorAll('.login')) button.hidden = !hasPasskey;
   $('to-code').hidden = hasPasskey;
   $('set-up').hidden = hasPasskey && !wantsCode;
@@ -264,7 +260,7 @@ function go(moved = true) {
     next = { name: 'routes' };
   }
   if (screen?.name === 'routes') scrolled = window.scrollY;
-  if (screen?.name !== next.name) count('screen_opened', next.name);
+  if (screen?.name !== next.name) tally('screen_opened', next.name);
   screen = next;
   for (const section of $('app').querySelectorAll('.screen')) section.hidden = section.id !== next.name;
   const section = $(next.name);
@@ -322,11 +318,11 @@ async function refresh() {
     live = answer.live;
     trouble = null;
     told = null;
-    if (failures) send();
+    send();
     failures = 0;
   } catch (error) {
     if (!stands()) return;
-    if (!failures++) count('times_failed', error.message);
+    if (!failures++) tally('times_failed', error.message);
     trouble = error.message;
   }
   paint();
@@ -356,7 +352,7 @@ async function start() {
     const signedInHere = !landing.hidden;
     signedIn = true;
     wantsCode = false;
-    countOnce('app_opened', navigator.standalone || matchMedia('(display-mode: standalone)').matches ? 'home_screen' : 'browser');
+    countApp();
     reveal('app');
     go(signedInHere);
     await refresh();
@@ -368,7 +364,7 @@ async function start() {
       paint();
     }
     say(error.message);
-    if (!failures && landing.hidden) count('times_failed', error.message);
+    if (!failures && landing.hidden) tally('times_failed', error.message);
     timer = setTimeout(start, delayAfter(++failures));
   }
 }
@@ -379,7 +375,7 @@ const sheet = addSheet({
   save: async (route) => {
     routes = (await api('routes', 'POST', route)).routes;
     paint();
-    count('setup_finished');
+    tally('setup_finished');
     refresh();
   },
   // The page shows and reads out the route just saved; its times follow.
@@ -404,7 +400,7 @@ const access = accessLists({
 });
 
 $('add-open').onclick = $('add-first').onclick = () => {
-  count('screen_opened', 'add');
+  tally('screen_opened', 'add');
   sheet.open();
 };
 
@@ -431,17 +427,16 @@ function attemptAt(button, work) {
 for (const button of landing.querySelectorAll('.login'))
   button.onclick = () =>
     attemptAt(button, async () => {
-      count('sign_in_pressed', button.closest('.lp-hero') ? 'top' : 'bottom');
+      tally('sign_in_pressed', button.closest('.lp-hero') ? 'top' : 'bottom');
       try {
         const optionsJSON = await api('auth/login/options', 'POST', {});
         const response = await startAuthentication({ optionsJSON });
         await api('auth/login/verify', 'POST', { response });
       } catch (error) {
-        const result = error.name === 'NotAllowedError' ? 'cancelled' : error.message === 'unanswered' ? 'no_answer' : 'refused';
-        count('sign_in_ended', result);
+        tally('sign_in_ended', error.name === 'NotAllowedError' ? 'cancelled' : error.message === 'unanswered' ? 'no_answer' : 'refused');
         throw error;
       }
-      count('sign_in_ended', 'worked');
+      tally('sign_in_ended', 'worked');
       await start();
     });
 
@@ -482,22 +477,6 @@ $('logout').onclick = () =>
     // Whether any passkey is left to sign in with.
     await start();
   });
-
-const reading = new IntersectionObserver(
-  (entries) => {
-    for (const { isIntersecting, target } of entries)
-      if (isIntersecting) {
-        reading.unobserve(target);
-        count('section_reached', target.getAttribute('aria-labelledby').slice(3));
-      }
-  },
-  { rootMargin: '0px 0px -15% 0px' },
-);
-// From the first drawing on: before it, the first section stands higher than it will.
-const watch = () => {
-  if (hasCounted('landing_opened')) for (const section of landing.querySelectorAll('section[aria-labelledby]')) reading.observe(section);
-};
-landing.querySelector('.lp-page').addEventListener('drawn', watch, { once: true });
 
 window.addEventListener('hashchange', () => {
   go();

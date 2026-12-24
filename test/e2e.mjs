@@ -395,6 +395,11 @@ try {
   await mac.page.setViewportSize({ width: 390, height: 844 });
 
   // A visit of its own, from a link on another site, read to its end.
+  // The typeface is late, as on a first visit, so the page stands undrawn for a while.
+  await mac.page.addInitScript(() => {
+    const load = document.fonts.load.bind(document.fonts);
+    document.fonts.load = (font) => new Promise((resolve) => setTimeout(resolve, 500)).then(() => load(font));
+  });
   await mac.page.goto(origin, { referer: 'http://www.example.com/a-page?with=words' });
   await signIn(mac.page).first().waitFor();
   const reached = () => visitOf(counted.findLast(({ event, properties }) => event === 'landing_opened' && properties.from_site)?.distinct_id)
@@ -712,6 +717,8 @@ try {
   await tablet.page.getByRole('button', { name: 'Sign out this device' }).click();
   await tablet.page.getByLabel('Setup code').waitFor();
   assert.equal(await signIn(tablet.page).count(), 0, 'no Face ID button once no passkey is left');
+  // Longer than a batch waits, so that whatever this signed-out page counted has been sent.
+  await new Promise((r) => setTimeout(r, 2500));
 
   // A visit sends what it has counted as soon as it is hidden, unless the person asked not to be tracked.
   for (const [asked, batches] of [[false, 1], [true, 0]]) {
@@ -733,6 +740,13 @@ try {
   const events = ['app_opened', 'landing_opened', 'screen_opened', 'section_reached', 'setup_finished', 'sign_in_ended', 'sign_in_pressed', 'times_failed'];
   assert.deepEqual([...new Set(counted.map(({ event }) => event))].sort(), events);
   assert.equal(saves(), 2, 'one for each route saved');
+  // A sign-out and a new sign-in on the same page are neither another visitor nor another open of the app.
+  for (const events of Object.values(Object.groupBy(counted, ({ distinct_id }) => distinct_id))) {
+    const names = events.map(({ event }) => event);
+    assert.ok(names.filter((name) => name === 'app_opened').length <= 1, 'the app is opened once a visit');
+    const opened = names.indexOf('app_opened');
+    assert.ok(opened < 0 || !names.includes('landing_opened', opened), 'a sign-out is not another visitor');
+  }
   const screens = new Set(counted.filter(({ event }) => event === 'screen_opened').map(({ properties }) => properties.screen));
   assert.deepEqual([...screens].sort(), ['add', 'live', 'routes', 'settings']);
   // No station, route name, code, key, cookie or browser name in anything sent.
