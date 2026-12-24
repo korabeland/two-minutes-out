@@ -33,6 +33,7 @@ final class ScreensTests: Journey {
         XCUIDevice.shared.appearance = appearance
         open(firstTrainAt: 209, arguments)
         XCTAssert(work.waitForExistence(timeout: 15))
+        XCTAssertEqual(isDark(), appearance == .dark, "The phone did not turn \(look). A new simulated iPhone first needs, once: xcrun simctl ui booted appearance dark, then the same with light.")
         picture("routes-\(look)\(size)")
         try audit()
         openWork()

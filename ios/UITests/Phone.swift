@@ -64,6 +64,13 @@ class Journey: XCTestCase {
     XCTFail("\(words) was not drawn, but \(last)", line: line)
   }
 
+  /// Whether the screen is dark, read from a picture of it. XCTest answers with the look it asked for, drawn or not.
+  func isDark() -> Bool {
+    let pixel = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 1, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)!
+    pixel.draw(XCUIScreen.main.screenshot().image.cgImage!, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+    return pixel.data!.load(as: UInt8.self) < 128
+  }
+
   /// Turns the screen off, or on again. XCTest has no public name for that button.
   func pressLockButton() {
     XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton"))
