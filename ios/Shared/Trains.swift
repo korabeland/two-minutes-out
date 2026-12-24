@@ -81,7 +81,8 @@ struct Moment {
     self.now = now
     isGone = now.timeIntervalSince(reading.readAt) > Reading.lastKnownAfter
     isStale = failing || isGone
-    let passed = Int((now.timeIntervalSince(reading.readAt) / 60).rounded(.down))
+    // A screen's clock ticks once a second, so an answer can be newer than the last tick.
+    let passed = max(0, Int((now.timeIntervalSince(reading.readAt) / 60).rounded(.down)))
     trains = reading.coming.map { ($0, $0.minutes - passed) }.filter { $0.1 >= 0 }
   }
 

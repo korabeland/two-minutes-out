@@ -28,7 +28,8 @@ struct RouteTests {
   @Test(
     "counts down between reads, and gives way to the last known times",
     arguments: [
-      (0.0, false, "4 min, then 9, 20"),
+      (-0.5, false, "4 min, then 9, 20"),
+      (0, false, "4 min, then 9, 20"),
       (59, false, "4 min, then 9, 20"),
       (60, false, "3 min, then 8, 19"),
       (60, true, "about 3 min, then 8, 19"),
