@@ -6,8 +6,8 @@
     "dev": "wrangler dev",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "e2e": "node test/e2e.mjs",
-    "check": "npm run typecheck && npm test && npm run e2e",
+    "e2e": "node test/e2e-routes.mjs && node test/e2e-buses.mjs",
+    "check": "node scripts/check.mjs",
     "publish:app": "wrangler deploy"
   },
   "dependencies": {
