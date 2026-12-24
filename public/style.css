@@ -254,11 +254,13 @@ dialog::backdrop { background: rgb(5 8 14 / 0.42); }
 /* With no way back, the button that closes the sheet stands first. */
 #stop-back[hidden] + h2 { grid-area: 1 / 2; }
 #stop-back[hidden] ~ #stop-close { grid-area: 1 / 1; }
-.field { display: block; width: calc(100% - 2 * var(--gap)); height: auto; min-height: calc(52 * var(--px)); margin: 8px var(--gap); padding: 6px 14px; border: 2px solid var(--ink); border-radius: 16px; background: var(--paper); color: var(--ink); box-shadow: none; font-size: max(16px, calc(19 * var(--px))); font-weight: 600; line-height: 1.25; }
+.field { display: block; width: calc(100% - 2 * var(--gap)); height: auto; min-height: calc(52 * var(--px)); margin: 8px var(--gap); padding: 6px 14px; border: 2px solid var(--ink); border-radius: 16px; background: var(--paper); color: var(--ink); box-shadow: none; --letters: max(16px, calc(19 * var(--px))); font-size: var(--letters); font-weight: 600; line-height: 1.25; }
 .field::placeholder { color: var(--ink-2); font-weight: 500; opacity: 1; }
 #stop-box { display: block; width: auto; }
-#stop-box > svg { left: calc(var(--gap) + 14px); top: calc(8px + 26 * var(--px) - 11px); width: 22px; height: 22px; }
+#stop-box > svg { left: calc(var(--gap) + 14px); top: calc(26 * var(--px)); width: 22px; height: 22px; }
 #stop-box > .field { width: calc(100% - 2 * var(--gap)); padding-left: 44px; }
+/* A hint too long for its box is cut off. This one is 12.5 times as wide as its letters are tall, and its room is the phone's width less 102px. */
+#stop-search:placeholder-shown { font-size: min(var(--letters), (100vw - 102px) / 13); }
 #stop-box > .field:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 /* The matches are the screen itself, not a list laid over it. */
 #stop-box [data-popover] { position: static; width: auto; max-width: none; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; opacity: 1; scale: none; translate: none; transition: none; }
@@ -361,8 +363,8 @@ div.side { color: var(--ink-2); }
 .large .both .btn.go { min-height: calc(64 * var(--px)); font-size: calc(28 * var(--px)); }
 .large :is(#stop-sheet, .kind) b { font-size: calc(32 * var(--px)); }
 .large :is(#stop-sheet, .kind) small { font-size: calc(26 * var(--px)); }
-.large .field { min-height: calc(64 * var(--px)); font-size: calc(28 * var(--px)); }
-.large #stop-box > svg { top: calc(8px + 32 * var(--px) - 11px); }
+.large .field { min-height: calc(64 * var(--px)); --letters: calc(28 * var(--px)); }
+.large #stop-box > svg { top: calc(32 * var(--px)); }
 .large .serves, .large .tick { font-size: calc(28 * var(--px)); }
 .large .serves { flex-wrap: wrap; }
 .large .serves .soon { margin-left: 0; }

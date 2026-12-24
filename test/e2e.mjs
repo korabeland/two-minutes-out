@@ -185,6 +185,15 @@ async function sound(page, name) {
       const [mine, number] = [unit, unit.closest('.lead').querySelector('b')].map((one) => one.getBoundingClientRect());
       if (mine.top >= number.bottom || mine.left < number.right) words.push(`"min" is not beside ${unit.closest('.lead').textContent}`);
     }
+    // The hint in an empty box is no text of the page, and the box hides what does not fit. Chrome gives an input's
+    // clientWidth without its padding.
+    for (const box of document.querySelectorAll('input[placeholder]')) {
+      if (box.value || !box.checkVisibility()) continue;
+      const { fontWeight, fontSize, fontFamily } = getComputedStyle(box, '::placeholder');
+      const ruler = new OffscreenCanvas(1, 1).getContext('2d');
+      ruler.font = `${fontWeight} ${fontSize} ${fontFamily}`;
+      if (ruler.measureText(box.placeholder).width > box.clientWidth) words.push(`cut off: ${box.placeholder}`);
+    }
     if (document.documentElement.scrollWidth > innerWidth) words.push('scrolls sideways');
     return words;
   });
@@ -797,6 +806,9 @@ try {
   await metro('down=/jStops');
   await page.getByRole('button', { name: /^A bus stop/ }).click();
   await sees(stopSheet, 'Metro’s bus list is not answering. Try again in a minute.');
+  await page.setViewportSize({ width: 320, height: 700 });
+  await soundInAll(page, '25-narrow-no-stop-list');
+  await page.setViewportSize({ width: 390, height: 844 });
   await metro();
   await stopSheet.getByRole('button', { name: 'Try again' }).click();
   await box.fill('zebra');
