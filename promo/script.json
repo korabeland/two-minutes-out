@@ -1,7 +1,6 @@
 {
   "address": "two-minutes-out.korabeland.workers.dev",
   "seconds": 42,
-  "look": { "paper": "warm", "edge": 1 },
   "train": { "clover": 5.2, "leaveClover": 8.2, "oak": 12.2, "leaveOak": 14.2, "home": 20, "leaveHome": 22.4, "cobalt": 38.4 },
   "scenes": {
     "where": { "from": 0, "to": 4, "lines": ["Where is", "your train?"] },

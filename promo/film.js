@@ -1,11 +1,12 @@
-// The promo video, drawn from code: one shot over a made-up map. makeFilm() gives { length, draw(ctx, w, h, seconds, look), clashes }.
-// look: { paper: 'warm' | 'white', edge: 0..2 }. A frame depends only on its time, so frames can be drawn in any order and by several browsers.
-// Every word and the seconds of each scene come from script.json.
+// The promo video, drawn from code: one shot over a made-up map. makeFilm() gives { draw(ctx, w, h, seconds), clashes }.
+// A frame depends only on its time, so frames can be drawn in any order and by several browsers.
+// Every word and every moment come from script.json: the camera, the minutes and the drawings start from the seconds of a scene or of the train.
 export function makeFilm(newCanvas, font, script) {
   const INK = '#14181f', INK2 = '#5b6470';
-  const COLOR = { RD: '#d22b3f', OR: '#c96a00', SV: '#7c858f', BL: '#1668c7', YL: '#d9ad00', GR: '#0b8a4b', BUS: INK };
-  const PAPER = { warm: '#f5f0e4', white: '#ffffff' };
+  const COLOR = { RD: '#d22b3f', OR: '#c96a00', SV: '#7c858f', BL: '#1668c7', YL: '#d9ad00', GR: '#0b8a4b' };
+  const PAPER = '#f5f0e4', EDGE = 1.55; // how far the pen strays from its line, in pixels
   const LENGTH = script.seconds, T = script.train, SCENE = script.scenes;
+  const [WHEN, SHOWS, LIST, ADS, END] = ['when', 'shows', 'list', 'ads', 'end'].map((k) => SCENE[k].from);
   const CAR = 50, WIDE = 28, GAP = 8, LINE = 10, CLEAR = 13;
 
   const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
@@ -78,6 +79,7 @@ export function makeFilm(newCanvas, font, script) {
   // The other trains: the way they run, where one front is at 0 s, the distance between trains and the speed. Each line runs one way, since it is drawn
   // as one track. The list's two lines run at their slow speed while it is on the screen, so that neither reaches its stop before its minutes are up.
   // The numbers were searched for: no two trains are ever on one crossing, and none passes behind the minutes of yours. `clashes` proves the first.
+  // Other seconds in script.json move the trains against each other: when `clashes` then names two of them, change where one is at 0 s.
   const FLEET = [
     { line: 'GR', dir: -1, at: 7074, gap: 1920, speed: 110, slow: 60 },
     { line: 'BUS', dir: 1, at: 488, gap: 4100, speed: 75, slow: 34, bus: script.rows.bus.buses[0] },
@@ -90,7 +92,7 @@ export function makeFilm(newCanvas, font, script) {
   const long = (train) => train.cars * (CAR + GAP) - GAP;
   // How long the slow stretch has lasted, eased at both ends: the integral of smooth().
   const eased = (t, a, b) => { const u = (t - a) / (b - a); return (b - a) * (u <= 0 ? 0 : u >= 1 ? u - 0.5 : u ** 3 - u ** 4 / 2); };
-  const gone = ({ speed, slow = speed }, t) => speed * t - (speed - slow) * (eased(t, 22.4, 24.4) - eased(t, 30, 31.6));
+  const gone = ({ speed, slow = speed }, t) => speed * t - (speed - slow) * (eased(t, T.leaveHome, T.leaveHome + 2) - eased(t, ADS, ADS + 1.6));
   const TRAINS = [{ line: 'RD', dir: 1, cars: 6, mine: true, head: mine }];
   for (const f of FLEET) for (let k = -20; k <= 20; k++) {
     const train = { line: f.line, dir: f.dir, bus: f.bus, cars: f.bus ? 1 : 6, head: (t) => f.at + k * f.gap + f.dir * gone(f, t) };
@@ -168,39 +170,38 @@ export function makeFilm(newCanvas, font, script) {
     for (let k = 0; k < N; k++) { const p = RED.place(head - 330 + (k / (N - 1)) * 470); x += p[0] / N; y += p[1] / N; }
     return [x + 70 * arrive, y - 30 + 26 * arrive, NEAR];
   }
-  const LIST = 1.15;
-  const list = (t) => [937 - 0.5 * (t - 25), 2636, LIST + 0.004 * (t - 25)];
-  const empty = (t) => [2182 - 2 * (t - 31), 2508, 1.2 + 0.006 * (t - 31)];
-  const all = (t) => [1404, 2125, 0.425 - 0.002 * (t - 37)];
+  const LIST_ZOOM = 1.15;
+  const list = (t) => [937 - 0.5 * (t - LIST - 2), 2636, LIST_ZOOM + 0.004 * (t - LIST - 2)];
+  const empty = (t) => [2182 - 2 * (t - ADS - 1), 2508, 1.2 + 0.006 * (t - ADS - 1)];
+  const all = (t) => [1404, 2125, 0.425 - 0.002 * (t - END - 2)];
   // A move between two places. The zoom changes by an even share each moment, and `lift` rises above both on a long way.
   const move = (a, b, k, lift = 0) => [mix(a[0], b[0], k), mix(a[1], b[1], k), Math.exp(mix(Math.log(a[2]), Math.log(b[2]), k) - lift * Math.sin(Math.PI * k) ** 2)];
   const track = []; // every 1/60 s: x, y, zoom, and how far the paper has slid
   { let sx = 0, sy = 0, last = null;
     for (let f = 0; f <= Math.ceil((LENGTH + 0.1) * 60); f++) {
       const t = f / 60;
-      let cam = move(whole(t), follow(t), ease(t, 7.9, 10.4));
-      cam = move(cam, list(t), ease(t, 22.5, 25));
-      cam = move(cam, empty(t), ease(t, 29.2, 31.7), 0.3);
-      cam = move(cam, all(t), ease(t, 34.5, 37.4));
+      let cam = move(whole(t), follow(t), ease(t, SHOWS - 0.1, SHOWS + 2.4));
+      cam = move(cam, list(t), ease(t, LIST - 0.5, LIST + 2));
+      cam = move(cam, empty(t), ease(t, ADS - 0.8, ADS + 1.7), 0.3);
+      cam = move(cam, all(t), ease(t, END - 0.5, END + 2.4));
       if (last) { const m = (cam[2] + last[2]) / 2; sx += (cam[0] - last[0]) * m; sy += (cam[1] - last[1]) * m; }
       track.push([...cam, sx, sy]); last = cam;
     } }
   const camera = (t) => { const x = clamp(t * 60, 0, track.length - 1.001), i = Math.floor(x), k = x - i; return track[i].map((v, n) => mix(v, track[i + 1][n], k)); };
 
   // ---------- paper: a seamless tile with a raised grain
-  const tiles = {};
-  function tile(kind) {
-    if (tiles[kind]) return tiles[kind];
+  let paperTile;
+  function tile() {
+    if (paperTile) return paperTile;
     const N = 512, c = newCanvas(N, N), g = c.getContext('2d'), img = g.createImageData(N, N), h = new Float32Array(N * N);
     // random specks blurred at a few sizes, wrapped at the edges so the tile has no seam
     const blur = (a, r) => { const o = new Float32Array(N * N), run = (src, dst, along, across) => { for (let y = 0; y < N; y++) { let sum = 0; for (let k = -r; k <= r; k++) sum += src[y * across + ((k + N) % N) * along]; for (let x = 0; x < N; x++) { dst[y * across + x * along] = sum / (2 * r + 1); sum += src[y * across + ((x + r + 1) % N) * along] - src[y * across + ((x - r + N) % N) * along]; } } }; for (let n = 0; n < 2; n++) { run(a, o, 1, N); run(o, a, N, 1); } return a; };
     for (const [r, amp, seed] of [[1, 0.55, 1], [2, 1.5, 2], [5, 4.6, 3], [14, 11, 4]]) { const a = new Float32Array(N * N); for (let i = 0; i < N * N; i++) a[i] = hash(i + seed * 1000003) - 0.5; blur(a, r); for (let i = 0; i < N * N; i++) h[i] += a[i] * amp * 2; }
-    const gain = kind === 'white' ? 13 : 24;
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      const e = h[y * N + x] - h[((y + 1) % N) * N + ((x + 1) % N)], v = clamp(249 + e * gain * 2 - (hash(x * 3 + y * 977) < 0.0012 ? 16 : 0), 0, 255), k = (y * N + x) * 4;
-      img.data[k] = v; img.data[k + 1] = v; img.data[k + 2] = v - (kind === 'white' ? 0 : 2); img.data[k + 3] = 255;
+      const e = h[y * N + x] - h[((y + 1) % N) * N + ((x + 1) % N)], v = clamp(249 + e * 48 - (hash(x * 3 + y * 977) < 0.0012 ? 16 : 0), 0, 255), k = (y * N + x) * 4;
+      img.data[k] = v; img.data[k + 1] = v; img.data[k + 2] = v - 2; img.data[k + 3] = 255;
     }
-    g.putImageData(img, 0, 0); return (tiles[kind] = c);
+    g.putImageData(img, 0, 0); return (paperTile = c);
   }
 
   // ---------- words set as in the app: weight 800, tight
@@ -215,17 +216,17 @@ export function makeFilm(newCanvas, font, script) {
   }
 
   let sharp, soft, small;
-  function draw(ctx, W, H, t, look) {
+  function draw(ctx, W, H, t) {
     t = clamp(t, 0, LENGTH);
-    const px = W / 1080, rough = look.edge ?? 1, paper = PAPER[look.paper] ?? PAPER.warm;
-    const [cx, cy, z1, slideX, slideY] = camera(t), z = z1 * px;
+    const U = W / 1080;
+    const [cx, cy, z1, slideX, slideY] = camera(t), z = z1 * U;
     const beat = Math.floor(t * 8), seed = (beat % 5) + 1;             // the hand-drawn shimmer, eight drawings a second
     const zq = camera(beat / 8)[2];                                    // held for each drawing, so edges do not crawl
-    const wave = 6.5 / zq, amp = (rough * 1.55) / zq;
+    const wave = 6.5 / zq, amp = EDGE / zq;
     const midY = H * 0.6;
     if (!sharp || sharp.width !== W || sharp.height !== H) { sharp = newCanvas(W, H); soft = newCanvas(W, H); small = newCanvas(Math.round(W / 7), Math.round(H / 7)); }
     const g = sharp.getContext('2d');
-    g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.fillStyle = paper; g.fillRect(0, 0, W, H);
+    g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.fillStyle = PAPER; g.fillRect(0, 0, W, H);
     g.setTransform(z, 0, 0, z, W / 2 - cx * z, midY - cy * z);
     const seen = [cx - W / 2 / z - 60, cy - midY / z - 60, cx + W / 2 / z + 60, cy + (H - midY) / z + 60];
     const inside = (p) => p[0] > seen[0] && p[0] < seen[2] && p[1] > seen[1] && p[1] < seen[3];
@@ -234,7 +235,7 @@ export function makeFilm(newCanvas, font, script) {
     // washes of color: fields and water
     const wash = (pts, color, n) => {
       g.globalCompositeOperation = 'multiply'; g.beginPath();
-      pts.forEach((p, i) => { const q = pts[(i + 1) % pts.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]), m = Math.max(2, Math.round(l / 9)); for (let k = 0; k < m; k++) { const s = (i * 40 + k) * 0.7, o = noise(s, n) * 3.2 * (0.4 + rough * 0.6); g.lineTo(mix(p[0], q[0], k / m) + o, mix(p[1], q[1], k / m) + noise(s + 50, n) * 3.2); } });
+      pts.forEach((p, i) => { const q = pts[(i + 1) % pts.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]), m = Math.max(2, Math.round(l / 9)); for (let k = 0; k < m; k++) { const s = (i * 40 + k) * 0.7, o = noise(s, n) * 3.2; g.lineTo(mix(p[0], q[0], k / m) + o, mix(p[1], q[1], k / m) + noise(s + 50, n) * 3.2); } });
       g.closePath(); g.fillStyle = color; g.globalAlpha = 0.5; g.fill(); g.strokeStyle = color; g.lineWidth = 6; g.globalAlpha = 0.45; g.stroke(); g.globalAlpha = 1;
     };
     const FIELD = '#dfe9c9', WATER = '#cfe0ea';
@@ -251,10 +252,10 @@ export function makeFilm(newCanvas, font, script) {
     const toCar = (c, j) => { const front = c.head - c.dir * j * (CAR + GAP), back = front - c.dir * CAR, L = LINES[c.train.line], p = L.place(front - c.dir * 7), q = L.place(back + c.dir * 7); return { x: (p[0] + q[0]) / 2, y: (p[1] + q[1]) / 2, a: Math.atan2(p[1] - q[1], p[0] - q[0]) }; };
 
     // ---------- the minutes: lines part for them as they do for a train, and the words are drawn last
-    const U = px, zones = [], late = [];                               // zones: page boxes where no other line, stop or person is drawn
+    const zones = [], late = [];                               // zones: page boxes where no other line, stop or person is drawn
     const covered = (q, more = 0) => zones.some((b) => q[0] > b[0] - more && q[0] < b[2] + more && q[1] > b[1] - more && q[1] < b[3] + more);
     const label = (text, x, y, size, k, opts) => { if (k <= 0) return; ctx.globalAlpha = k; words(ctx, text, x, y, size, opts); ctx.globalAlpha = 1; };
-    const near = ease(t, 8, 10.4), tagK = Math.min(ease(t, 4.3, 4.6), 1 - ease(t, T.leaveHome - 0.15, T.leaveHome + 0.1)), openK = Math.min(ease(t, 4.05, 4.35), 1 - ease(t, T.leaveHome + 0.05, T.leaveHome + 0.35)); // the lines part first
+    const near = ease(t, SHOWS, SHOWS + 2.4), tagK = Math.min(ease(t, WHEN + 0.3, WHEN + 0.6), 1 - ease(t, T.leaveHome - 0.15, T.leaveHome + 0.1)), openK = Math.min(ease(t, WHEN + 0.05, WHEN + 0.35), 1 - ease(t, T.leaveHome + 0.05, T.leaveHome + 0.35)); // the lines part first
     if (openK > 0) {
       const front = toCar(cars[0], 0.6), lead = toPage([front.x, front.y]);
       const count = [[-1, '3'], [T.leaveClover + 0.25, '2'], [T.leaveOak + 0.25, '1'], [T.home - 0.1, script.now]], [since, word] = count.findLast(([s]) => t >= s), here = word === script.now;
@@ -267,9 +268,9 @@ export function makeFilm(newCanvas, font, script) {
     }
 
     // the list: each line's name at its left and its minutes at its right, as in the app
-    [[script.rows.train, ROW.train, 24.5], [script.rows.bus, ROW.bus, 25.1]].forEach(([row, y, from]) => {
-      const k = Math.min(ease(t, from, from + 0.35), 1 - ease(t, 29.1, 29.5)); if (k <= 0) return;
-      const s = (z1 / LIST) * U, base = toPage([0, y])[1] - 46 * s, left = 60 * U, right = 1020 * U;
+    [[script.rows.train, ROW.train, LIST + 1.5], [script.rows.bus, ROW.bus, LIST + 2.1]].forEach(([row, y, from]) => {
+      const k = Math.min(ease(t, from, from + 0.35), 1 - ease(t, ADS - 0.9, ADS - 0.5)); if (k <= 0) return;
+      const s = (z1 / LIST_ZOOM) * U, base = toPage([0, y])[1] - 46 * s, left = 60 * U, right = 1020 * U;
       const uw = wide(ctx, script.minutes, 58 * s) + 8 * s, nw = wide(ctx, row.minutes, 168 * s), name = wide(ctx, row.name, 74 * s);
       zones.push([left - 20 * s, base - 80 * s, left + name + 20 * s, base + 24 * s], [right - uw - nw - 20 * s, base - 136 * s, right + 20 * s, base + 16 * s]);
       late.push(() => { label(row.name, left, base, 74 * s, k); label(row.minutes, right - uw, base, 168 * s, k, { align: 'right', tight: -0.045 }); label(script.minutes, right, base, 58 * s, k, { align: 'right', tight: -0.03 }); });
@@ -315,15 +316,15 @@ export function makeFilm(newCanvas, font, script) {
     };
     // From far away a line keeps at least 5.4 pixels, or it would fade on a phone.
     const road = ribbon('BUS', Math.max(20, 9.5 / zq), '#3a3f47', 0.86);
-    g.globalCompositeOperation = 'source-over'; g.strokeStyle = paper; g.lineWidth = 1.8; g.setLineDash([9, 9]);
+    g.globalCompositeOperation = 'source-over'; g.strokeStyle = PAPER; g.lineWidth = 1.8; g.setLineDash([9, 9]);
     for (const [a, b] of road.keep) { g.beginPath(); for (let d = a + 8; d < b - 8; d += 12) { const p = road.bent(d); d === a + 8 ? g.moveTo(p[0], p[1]) : g.lineTo(p[0], p[1]); } g.stroke(); } g.setLineDash([]);
     for (const id of ['SV', 'YL', 'GR', 'OR', 'BL', 'RD']) ribbon(id, Math.max(LINE, 5.4 / zq), COLOR[id], 0.84);
 
     // shapes with an uneven edge
     const blob = (x, y, r, n, color, bumps = 0.13) => {
-      const N = 8, at = []; for (let k = 0; k < N; k++) { const a = (k / N) * 6.2832, q = r * (1.02 + bumps * Math.min(1.5, rough) * (hash(n * 57 + k * 13 + seed * 7) * 2 - 1)); at.push([x + Math.cos(a) * q, y + Math.sin(a) * q]); }
+      const N = 8, at = []; for (let k = 0; k < N; k++) { const a = (k / N) * 6.2832, q = r * (1.02 + bumps * (hash(n * 57 + k * 13 + seed * 7) * 2 - 1)); at.push([x + Math.cos(a) * q, y + Math.sin(a) * q]); }
       g.beginPath(); for (let k = 0; k <= N; k++) { const p = at[k % N], q = at[(k + 1) % N], m = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]; k ? g.quadraticCurveTo(p[0], p[1], m[0], m[1]) : g.moveTo(m[0], m[1]); } g.closePath(); g.fillStyle = color; g.fill(); };
-    const ring = (x, y, r, w) => { g.beginPath(); g.arc(x, y, r, 0, 6.2832); g.fillStyle = paper; g.fill(); g.beginPath(); for (const [s, way] of [[1, 1], [-1, -1]]) { for (let k = 0; k <= 40; k++) { const a = (way * k * 6.2832) / 40, q = r + (s * w) / 2 + amp * 0.55 * noise(((k % 40) * r) / 14, 300 + seed + s); k ? g.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q) : g.moveTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } g.closePath(); } g.fillStyle = INK; g.fill(); };
+    const ring = (x, y, r, w) => { g.beginPath(); g.arc(x, y, r, 0, 6.2832); g.fillStyle = PAPER; g.fill(); g.beginPath(); for (const [s, way] of [[1, 1], [-1, -1]]) { for (let k = 0; k <= 40; k++) { const a = (way * k * 6.2832) / 40, q = r + (s * w) / 2 + amp * 0.55 * noise(((k % 40) * r) / 14, 300 + seed + s); k ? g.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q) : g.moveTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } g.closePath(); } g.fillStyle = INK; g.fill(); };
     // One pen line along straight strokes, as far as `share` of its length.
     const pen = (pts, share, n) => { let left = share * pts.reduce((l, p, i) => l + (i ? Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) : 0), 0); g.beginPath(); pts.forEach((p, i) => { if (!i) { g.moveTo(p[0], p[1]); return; } const o = pts[i - 1], l = Math.hypot(p[0] - o[0], p[1] - o[1]), to = Math.min(l, left), [ux, uy] = [(p[0] - o[0]) / l, (p[1] - o[1]) / l]; left -= to; for (let d = wave; d < to; d += wave) { const w = amp * 0.9 * noise(d / wave, n + i * 7 + seed) * Math.min(1, (l - d) / 20); g.lineTo(o[0] + ux * d - uy * w, o[1] + uy * d + ux * w); } if (to > 0) g.lineTo(o[0] + ux * to, o[1] + uy * to); }); g.stroke(); };
     g.globalCompositeOperation = 'source-over';
@@ -332,18 +333,18 @@ export function makeFilm(newCanvas, font, script) {
       const r = Math.max(8.5, 5.4 / zq), w = Math.max(3.6, 2.5 / zq);
       if (id !== 'BUS') { ring(p[0], p[1], r, w); continue; }
       // a bus stop is a square, as in the app
-      g.save(); g.translate(p[0], p[1]); g.lineJoin = 'round'; g.fillStyle = paper; g.strokeStyle = INK; g.lineWidth = w; g.fillRect(-r * 1.3, -r * 1.3, r * 2.6, r * 2.6); pen([[-r * 1.3, -r * 1.3], [r * 1.3, -r * 1.3], [r * 1.3, r * 1.3], [-r * 1.3, r * 1.3], [-r * 1.3, -r * 1.3]], 1, 410); g.restore();
+      g.save(); g.translate(p[0], p[1]); g.lineJoin = 'round'; g.fillStyle = PAPER; g.strokeStyle = INK; g.lineWidth = w; g.fillRect(-r * 1.3, -r * 1.3, r * 2.6, r * 2.6); pen([[-r * 1.3, -r * 1.3], [r * 1.3, -r * 1.3], [r * 1.3, r * 1.3], [-r * 1.3, r * 1.3], [-r * 1.3, -r * 1.3]], 1, 410); g.restore();
     }
     const home = RED.place(HOME), homeR = Math.max(19, 12.5 / zq); ring(home[0], home[1], homeR, homeR * 0.36);
 
     // the empty frame, drawn in one stroke, with square corners as on the landing page
-    const drawn = ease(t, 30.6, 32.2);
+    const drawn = ease(t, ADS + 0.6, ADS + 2.2);
     if (drawn > 0) { const { x0, y0, x1, y1 } = FRAME; g.strokeStyle = INK; g.lineWidth = Math.max(5.5, 3 / zq); g.lineJoin = 'miter'; g.lineCap = 'square'; pen([[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]], drawn, 420); g.lineCap = 'butt'; }
 
     for (const [i, p] of crowd.entries()) { const s = Math.sin(p.from + p.turn * t), x = p.x + p.dx * s, y = p.y + p.dy * s; if (inside([x, y]) && !covered(toPage([x, y]), 14 * U)) blob(x, y, 4.1, i, INK); }
 
     // ---------- trains. Yours turns to ink, front car first.
-    const fill = clamp((t - 4.05) / 0.85);
+    const fill = clamp((t - WHEN - 0.05) / 0.85);
     const seatAt = (car, [sx, sy]) => [car.x + Math.cos(car.a) * sx - Math.sin(car.a) * sy, car.y + Math.sin(car.a) * sx + Math.cos(car.a) * sy];
     for (const [n, c] of cars.entries()) for (let j = 0; j < c.train.cars; j++) {
       const car = toCar(c, j); if (!inside([car.x, car.y])) continue;
@@ -353,21 +354,21 @@ export function makeFilm(newCanvas, font, script) {
       side(-hl + r, -hw, hl - r, -hw); bend(hl - r, -hw + r, -1.5708); side(hl, -hw + r, hl, hw - r); bend(hl - r, hw - r, 0); side(hl - r, hw, -hl + r, hw); bend(-hl + r, hw - r, 1.5708); side(-hl, hw - r, -hl, -hw + r); bend(-hl + r, -hw + r, 3.1416);
       g.beginPath(); pts.forEach(([x, y], k) => { const l = Math.hypot(x, y) || 1, o = amp * (0.75 * noise(k * 0.9, n * 11 + j * 5 + seed * 3) + 0.4 * noise(k * 0.21, n + j)); g.lineTo(x + (x / l) * o, y + (y / l) * o); }); g.closePath();
       if (bus) {
-        g.fillStyle = paper; g.fill(); g.strokeStyle = INK; g.lineWidth = 4; g.stroke();
+        g.fillStyle = PAPER; g.fill(); g.strokeStyle = INK; g.lineWidth = 4; g.stroke();
         const flip = Math.cos(car.a) < -0.01 || (Math.abs(Math.cos(car.a)) < 0.02 && Math.sin(car.a) > 0); if (flip) g.rotate(Math.PI); // its number never stands on its head
         words(g, bus, 0, 6.6, 19, { align: 'center', tight: -0.02 }); g.restore(); continue;
       }
       const color = COLOR[c.train.line];
-      g.fillStyle = g.strokeStyle = paper; g.lineWidth = 5; g.stroke(); g.fill(); g.globalCompositeOperation = 'multiply'; g.fillStyle = color; g.globalAlpha = 0.96; g.fill(); g.strokeStyle = color; g.lineWidth = 1.6; g.globalAlpha = 0.4; g.stroke();
+      g.fillStyle = g.strokeStyle = PAPER; g.lineWidth = 5; g.stroke(); g.fill(); g.globalCompositeOperation = 'multiply'; g.fillStyle = color; g.globalAlpha = 0.96; g.fill(); g.strokeStyle = color; g.lineWidth = 1.6; g.globalAlpha = 0.4; g.stroke();
       g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
       const inked = c.train.mine ? clamp(fill * c.train.cars - j) : 0;
       if (inked > 0) { g.save(); g.clip(); g.fillStyle = INK; g.fillRect(hl + 3 - inked * (2 * hl + 6), -hw - 3, 2 * hl + 6, 2 * hw + 6); g.restore(); }
       // the front car carries the app's own arrow
-      if (j === 0) { g.strokeStyle = paper; g.lineWidth = 3.4; g.lineCap = 'round'; g.lineJoin = 'round'; g.beginPath(); g.moveTo(hl - 13, -6); g.lineTo(hl - 7, 0); g.lineTo(hl - 13, 6); g.stroke(); }
+      if (j === 0) { g.strokeStyle = PAPER; g.lineWidth = 3.4; g.lineCap = 'round'; g.lineJoin = 'round'; g.beginPath(); g.moveTo(hl - 13, -6); g.lineTo(hl - 7, 0); g.lineTo(hl - 13, 6); g.stroke(); }
       g.restore();
       for (let k = 0; k < 8; k++) {
         if (!seated(n, j, k) || (c.train.mine && taken.has(`${j}:${place(n, j, k)}`))) continue;
-        const p = seatAt(car, seatsOf(n, j)[place(n, j, k)]); blob(p[0], p[1], 3.1 + hash(n + j * 9 + k * 5) * 0.8, n * 100 + j * 10 + k, inked > 0.5 ? paper : INK);
+        const p = seatAt(car, seatsOf(n, j)[place(n, j, k)]); blob(p[0], p[1], 3.1 + hash(n + j * 9 + k * 5) * 0.8, n * 100 + j * 10 + k, inked > 0.5 ? PAPER : INK);
       }
     }
 
@@ -378,15 +379,15 @@ export function makeFilm(newCanvas, font, script) {
       const away = r.on ? 0 : Math.min(120, Math.max(0, t - r.start - r.long) * 9), hop = r.you && t > T.home - 2 && t < r.start ? Math.abs(Math.sin((t - T.home + 2) * 5.2)) * 5 : 0;
       const out = [r.off[0] + r.out[0] * away + (r.on ? noise(t * 0.8, i + 700) * 2.4 : 0), r.off[1] + r.out[1] * away - hop];
       const p = [mix(out[0], seat[0], on), mix(out[1], seat[1], on)];
-      if (r.you) you = p; else blob(p[0], p[1], 3.9 + 0.3 * (1 - on), 500 + i, on > 0.72 && fill >= 1 ? paper : INK);
+      if (r.you) you = p; else blob(p[0], p[1], 3.9 + 0.3 * (1 - on), 500 + i, on > 0.72 && fill >= 1 ? PAPER : INK);
     }
     const youR = Math.max(6.6, 9.5 / zq);
     blob(you[0], you[1], youR + Math.max(2, 2.6 / zq), 901, INK, 0.1); blob(you[0], you[1], youR, 902, '#f2c200', 0.1);
 
     // ---------- the page: grain, then soft edges when close
     g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'multiply';
-    const k = 1.25 * px, size = 512 * k, ox = (((-slideX * px) % size) + size) % size - size, oy = (((-slideY * px) % size) + size) % size - size;
-    g.setTransform(k, 0, 0, k, ox, oy); g.fillStyle = g.createPattern(tile(look.paper === 'white' ? 'white' : 'warm'), 'repeat'); g.fillRect(0, 0, (W - ox) / k, (H - oy) / k); g.setTransform(1, 0, 0, 1, 0, 0);
+    const k = 1.25 * U, size = 512 * k, ox = (((-slideX * U) % size) + size) % size - size, oy = (((-slideY * U) % size) + size) % size - size;
+    g.setTransform(k, 0, 0, k, ox, oy); g.fillStyle = g.createPattern(tile(), 'repeat'); g.fillRect(0, 0, (W - ox) / k, (H - oy) / k); g.setTransform(1, 0, 0, 1, 0, 0);
     g.globalCompositeOperation = 'source-over';
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.drawImage(sharp, 0, 0);
     const close = smooth((z1 - 1.25) / 0.4);                           // only beside your train: the list, the frame and the whole map stay sharp to the edge
@@ -397,10 +398,10 @@ export function makeFilm(newCanvas, font, script) {
       ctx.globalAlpha = close; ctx.drawImage(soft, 0, 0); ctx.globalAlpha = 1;
     }
     // Clear paper behind the large words: as deep as each scene's words need.
-    const deep = [[SCENE.actual.from, 0.39], [SCENE.watch.from, 0.33], [SCENE.ads.from, 0.23], [SCENE.end.from, 0.43]].reduce((d, [from, to]) => mix(d, to, ease(t, from - 0.25, from + 0.35)), 0.33) * H;
-    const veil = ctx.createLinearGradient(0, 0, 0, deep); veil.addColorStop(0, paper); veil.addColorStop(0.74, paper); veil.addColorStop(1, paper + '00'); ctx.fillStyle = veil; ctx.fillRect(0, 0, W, deep);
-    const under = ease(t, SCENE.end.from + 1, SCENE.end.from + 1.5), last = ease(t, SCENE.end.from + 1.6, SCENE.end.from + 2);
-    if (under > 0) { const v = ctx.createLinearGradient(0, H - 222 * U, 0, H); v.addColorStop(0, paper + '00'); v.addColorStop(0.2, paper); v.addColorStop(1, paper); ctx.globalAlpha = under; ctx.fillStyle = v; ctx.fillRect(0, H - 222 * U, W, 222 * U); ctx.globalAlpha = 1; }
+    const deep = [[SCENE.actual.from, 0.39], [SCENE.watch.from, 0.33], [ADS, 0.23], [END, 0.43]].reduce((d, [from, to]) => mix(d, to, ease(t, from - 0.25, from + 0.35)), 0.33) * H;
+    const veil = ctx.createLinearGradient(0, 0, 0, deep); veil.addColorStop(0, PAPER); veil.addColorStop(0.74, PAPER); veil.addColorStop(1, PAPER + '00'); ctx.fillStyle = veil; ctx.fillRect(0, 0, W, deep);
+    const under = ease(t, END + 1, END + 1.5), last = ease(t, END + 1.6, END + 2);
+    if (under > 0) { const v = ctx.createLinearGradient(0, H - 222 * U, 0, H); v.addColorStop(0, PAPER + '00'); v.addColorStop(0.2, PAPER); v.addColorStop(1, PAPER); ctx.globalAlpha = under; ctx.fillStyle = v; ctx.fillRect(0, H - 222 * U, W, 222 * U); ctx.globalAlpha = 1; }
 
     // ---------- words
     // How far words that belong between two moments have come in, and how far they still have to rise into place.
@@ -411,20 +412,24 @@ export function makeFilm(newCanvas, font, script) {
       s.lines.forEach((l, i) => label(l, 60 * U, 154 * U + i * fits * 0.95 + rise, fits, k));
       if (s.note && !s.invite) { const [k2, r2] = shown(s.from + 0.5, s.to); label(s.note, 62 * U, 350 * U + r2, 42 * U, k2, { weight: 700, color: INK2, tight: -0.02 }); }
     }
-    const end = SCENE.end, step = (n) => shown(end.from + 0.5 + n * 0.35, LENGTH);
+    const end = SCENE.end, step = (n) => shown(END + 0.5 + n * 0.35, LENGTH);
     { const [k, r] = step(0); label(end.invite, 62 * U, 250 * U + r, 66 * U, k, { tight: -0.03 }); }
     { const [k, r] = step(1); label(script.address, 62 * U, 326 * U + r, 51 * U, k, { tight: -0.03 }); }
     { const [k, r] = step(2); label(end.note, 62 * U, 398 * U + r, 44 * U, k, { weight: 700, color: INK2, tight: -0.02 }); }
     end.small.forEach((l, i) => label(l, 62 * U, (1206 + i * 48) * U, 36 * U, last, { weight: 600, color: INK2, tight: -0.01 }));
 
     for (const say of late) say();
-    // station names, close up only
+    // Station names, close up only. The map carries them past the edges and under the large words, so each one fades with the room it has left.
     const names = smooth((z1 - 1.25) / 0.35);
-    for (const [d, text, dx, dy] of [[CLOVER, script.stations.clover, 52, -6], [OAK, script.stations.oak, 40, 17], [HOME, script.stations.home, 56, 17]]) { const p = toPage(RED.place(d)), mineToo = d === HOME; if (p[1] < deep + 20 * U || p[1] > H + 60) continue; label(text, p[0] + dx * U, p[1] + dy * U, (mineToo ? 54 : 44) * U, names, { color: mineToo ? INK : INK2, tight: -0.025 }); }
-    { const { x0, y0, x1, y1 } = FRAME, p = toPage([(x0 + x1) / 2, mix(y0, y1, 0.55)]); label(script.frame, p[0], p[1], 50 * U * (z1 / 1.2), Math.min(ease(t, 31.8, 32.2), 1 - ease(t, 34.5, 34.8)), { align: 'center', color: INK2, weight: 700, tight: -0.02 }); }
+    for (const [d, text, dx, dy] of [[CLOVER, script.stations.clover, 52, -6], [OAK, script.stations.oak, 40, 17], [HOME, script.stations.home, 56, 17]]) {
+      const p = toPage(RED.place(d)), x = p[0] + dx * U, y = p[1] + dy * U, size = (d === HOME ? 54 : 44) * U, tight = -0.025;
+      const room = Math.min(x, W - x - wide(ctx, text, size, { tight }), y - size * 0.75 - deep, H - y - size * 0.25) - 16 * U;
+      label(text, x, y, size, names * smooth(room / (60 * U)), { color: d === HOME ? INK : INK2, tight });
+    }
+    { const { x0, y0, x1, y1 } = FRAME, p = toPage([(x0 + x1) / 2, mix(y0, y1, 0.55)]); label(script.frame, p[0], p[1], 50 * U * (z1 / 1.2), Math.min(ease(t, ADS + 1.8, ADS + 2.2), 1 - ease(t, END - 0.5, END - 0.2)), { align: 'center', color: INK2, weight: 700, tight: -0.02 }); }
     const y = toPage(you), aboard = ease(t, T.cobalt + 0.1, T.cobalt + 0.5);
-    label(script.you, y[0] + (youR * z + 16 * U), y[1] + 17 * U, 50 * U, Math.max(1 - ease(t, 7.9, 8.5), ease(t, T.home - 2.2, T.home - 1.8) * (1 - ease(t, BOARD - 0.3, BOARD))), { tight: -0.03 });
+    label(script.you, y[0] + (youR * z + 16 * U), y[1] + 17 * U, 50 * U, Math.max(1 - ease(t, SHOWS - 0.1, SHOWS + 0.5), ease(t, T.home - 2.2, T.home - 1.8) * (1 - ease(t, BOARD - 0.3, BOARD))), { tight: -0.03 });
     label(script.you, y[0], y[1] - (youR * z + 20 * U), 50 * U, aboard, { align: 'center', tight: -0.03 });
   }
-  return { length: LENGTH, draw, clashes };
+  return { draw, clashes };
 }
