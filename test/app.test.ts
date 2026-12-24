@@ -242,7 +242,7 @@ describe('saved routes', () => {
       try {
         const headers = { cookie: `__Host-session=${TOKEN}` };
         const missing = await instance.fetch(new Request(`${ORIGIN}/api/board`, { headers }));
-        expect(await missing.json()).toEqual({ error: 'missing_key' });
+        expect(await missing.json()).toEqual({ error: 'missing_key', buses: { ageSeconds: null, unread: null, stops: [] } });
         const listed = await instance.fetch(new Request(`${ORIGIN}/api/routes`, { headers }));
         expect(((await listed.json()) as any).routes).toHaveLength(1);
       } finally {

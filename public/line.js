@@ -3,6 +3,8 @@
 //
 // A route is { legs: [{ lines: ['RD'], stops: ['A', 'B'] }], endsLine, broken: ['RD'], quiet, hollow, trains }.
 // Lines in `broken` are dashed, `quiet` draws them all gray, `hollow` outlines the trains.
+//
+// A bus stop is { buses: [{ id, bus: 'D50', minutes }], hollow }: a road with a square where the stop is.
 
 export const LINES = { RD: 'Red', OR: 'Orange', SV: 'Silver', BL: 'Blue', YL: 'Yellow', GR: 'Green' };
 
@@ -249,13 +251,76 @@ export function blank(width) {
   };
 }
 
+const ROAD = 14;
+const BUS = { long: 44, across: 22 };
+/** A bus is as long as its number needs. */
+const busSize = (bus, scale = 1) => ({ long: (BUS.long + Math.max(0, bus.length - 3) * 10) * scale, across: BUS.across * scale });
+const paved = (points, dashes = points, dash = 7) => [
+  { d: path(points), line: 'ink', width: ROAD },
+  { d: path(dashes), line: 'paper', width: 1.8, dash: `${dash} ${dash}` },
+];
+const square = (at, half) => ({ at, rx: half, ry: half, corner: 3 });
+
+/** The road to a bus stop, left to right, with the buses on their way as far as they fit. */
+export function road(stop, width) {
+  const y = 16;
+  const x = width - 55;
+  let edge = x - 14;
+  const trains = stop.buses.flatMap(({ id, bus, minutes }, i) => {
+    const size = busSize(bus);
+    const half = size.long / 2 + 4;
+    let at = x - 18 - size.long / 2 - minutes * 14;
+    // A far first bus waits at the side of the screen, as a far first train does.
+    if (i === 0) at = Math.max(at, half + 4);
+    at = Math.min(at, edge - half);
+    if (at < half + 4) return [];
+    edge = at - half;
+    return [{ id, at: [at, y], turn: 0, label: bus, ...size }];
+  });
+  return { width, height: 32, strokes: paved([[-10, y], [width + 10, y]]), dots: [], rings: [square([x, y], 12)], trains, hollow: stop.hollow };
+}
+
+/** The road from a bus stop at `top` straight down, with one bus at each of the heights in `rows`. */
+export function roadDown(stop, { top, rows, height, scale = 1 }) {
+  const x = 46;
+  // Between any two buses the road shows the same dashes, with one in the middle.
+  const apart = rows.length > 1 ? rows[1] - rows[0] : height;
+  const dash = apart / 2 / Math.max(1, Math.round(apart / 14));
+  const from = ((rows[0] ?? height) - apart / 2 - dash / 2 - top) % (2 * dash);
+  const trains = stop.buses.map(({ id, bus }, i) => ({ id: `${id}-${scale}`, at: [x, rows[i]], turn: 0, label: bus, ...busSize(bus, scale) }));
+  return { width: 92, height, strokes: paved([[x, top], [x, height]], [[x, top + from], [x, height]], dash), dots: [], rings: [square([x, top], 13)], trains, hollow: stop.hollow };
+}
+
+/** The same road without its buses, for the largest text, where the words say all of them. */
+export const roadUpright = (top, height) => ({
+  width: 32,
+  height,
+  strokes: paved([[16, top], [16, height]]),
+  dots: [],
+  rings: [square([16, top], 12)],
+  trains: [],
+});
+
 const node = (tag, attributes, children = []) => {
   const made = document.createElementNS('http://www.w3.org/2000/svg', tag);
   for (const [name, value] of Object.entries(attributes)) if (value != null) made.setAttribute(name, value);
   made.append(...children);
   return made;
 };
-const color = (line) => `var(--line-${Object.hasOwn(LINES, line ?? '') ? line : 'none'})`;
+const color = (line) => `var(--line-${Object.hasOwn(LINES, line ?? '') || line === 'ink' || line === 'paper' ? line : 'none'})`;
+
+/** A train points where it goes; a bus carries its number, on a patch of paper that parts it from the road. */
+const vehicle = ({ long: w = TRAIN.long, across: h = TRAIN.across, label }) =>
+  label === undefined
+    ? node('g', { class: 'train' }, [
+        node('rect', { x: -w / 2, y: -h / 2, width: w, height: h, rx: h * 0.42 }),
+        node('path', { d: `M${w * 0.12} ${-h * 0.2}l${h * 0.2} ${h * 0.2}l${-h * 0.2} ${h * 0.2}` }),
+      ])
+    : node('g', { class: 'train bus' }, [
+        node('rect', { x: -w / 2 - 3, y: -h / 2 - 3, width: w + 6, height: h + 6, rx: h * 0.36 }),
+        node('rect', { x: -w / 2, y: -h / 2, width: w, height: h, rx: h * 0.27 }),
+        node('text', { y: h * 0.24, 'font-size': h * 0.68 }, [label]),
+      ]);
 
 const drawn = new WeakMap();
 
@@ -285,23 +350,17 @@ export function draw(svg, picture) {
       ...dots.map(({ at: [cx, cy], r, line }) =>
         node('circle', { cx, cy, r, class: 'dot', ...(line !== undefined && { stroke: color(line), 'stroke-width': 2.2 }) }),
       ),
-      ...rings.map(({ at: [x, y], rx, ry, kind }) =>
-        node('rect', { x: x - rx, y: y - ry, width: 2 * rx, height: 2 * ry, rx: Math.min(rx, ry), class: kind ? `ring ${kind}` : 'ring' }),
+      ...rings.map(({ at: [x, y], rx, ry, kind, corner = Math.min(rx, ry) }) =>
+        node('rect', { x: x - rx, y: y - ry, width: 2 * rx, height: 2 * ry, rx: corner, class: kind ? `ring ${kind}` : 'ring' }),
       ),
       known.trains,
     );
   }
   known.trains.setAttribute('class', hollow ? 'hollow' : '');
   const gone = new Set(known.byId.keys());
-  for (const { id, at: [x, y], turn, long: w = TRAIN.long, across: h = TRAIN.across, old } of trains) {
+  for (const { id, at: [x, y], turn, old, ...shape } of trains) {
     let train = known.byId.get(id);
-    if (!train) {
-      train = node('g', { class: 'train' }, [
-        node('rect', { x: -w / 2, y: -h / 2, width: w, height: h, rx: h * 0.42 }),
-        node('path', { d: `M${w * 0.12} ${-h * 0.2}l${h * 0.2} ${h * 0.2}l${-h * 0.2} ${h * 0.2}` }),
-      ]);
-      known.byId.set(id, train);
-    }
+    if (!train) known.byId.set(id, (train = vehicle(shape)));
     train.classList.toggle('hollow', Boolean(old));
     // Placed before it joins the page, so a new train appears where it is instead of gliding there.
     train.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) rotate(${Math.round(turn)}deg)`;

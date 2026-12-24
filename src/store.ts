@@ -45,6 +45,9 @@ const COOKIE = '__Host-session';
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   Response.json(body, { status, headers: { 'cache-control': 'no-store', ...headers } });
 const fail = (error: string, status: number) => json({ error }, status);
+/** WMATA did not answer, with whatever else was read `beside` that. */
+const unanswered = ({ reason }: WmataError, beside: object = {}) =>
+  json({ error: reason, ...beside }, reason === 'unavailable' ? 502 : 503);
 
 const hash = async (value: string) =>
   [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)))]
@@ -197,7 +200,7 @@ export class Store extends DurableObject<Env> {
         const open = url.searchParams.get('live');
         const live = open === null ? undefined : { id: Number(open), turned: url.searchParams.has('turned') };
         // A route's own screen shows no buses, so looking at one reads none.
-        return json(live ? await this.board.board(this.routes(), now, live) : await this.answer(now));
+        return live ? json(await this.board.board(this.routes(), now, live)) : await this.answer(now);
       }
       if (action === 'GET /api/way') {
         const [from, to] = ['from', 'to'].map((end) => url.searchParams.get(end) ?? '') as [string, string];
@@ -206,7 +209,7 @@ export class Store extends DurableObject<Env> {
       }
       if (action === 'POST /api/routes') return await this.addRoute(body, now);
     } catch (error) {
-      if (error instanceof WmataError) return fail(error.reason, error.reason === 'unavailable' ? 502 : 503);
+      if (error instanceof WmataError) return unanswered(error);
       throw error;
     }
     return fail('not_found', 404);
@@ -222,15 +225,22 @@ export class Store extends DurableObject<Env> {
       .toArray();
   }
 
-  /** Trains and buses. Buses are read beside the trains and can fail only for themselves. */
-  private async answer(now: number) {
+  /**
+   * Trains and buses, read beside each other. Each can fail only for itself: buses say so in their own part, and
+   * when the trains fail the answer is that failure with the buses beside it.
+   */
+  private async answer(now: number): Promise<Response> {
     const rail = this.board.board(this.routes(), now);
     const buses = this.buses.board(this.stops(), now, rail);
-    const trains = await rail;
+    const trains = await rail.catch((error) => {
+      if (error instanceof WmataError) return error;
+      throw error;
+    });
     const read = Date.now();
     const bus = await buses;
+    if (trains instanceof WmataError) return unanswered(trains, { buses: bus });
     // The trains kept ageing while the buses were awaited.
-    return { ...trains, ageSeconds: trains.ageSeconds + Math.round((Date.now() - read) / 1000), buses: bus };
+    return json({ ...trains, ageSeconds: trains.ageSeconds + Math.round((Date.now() - read) / 1000), buses: bus });
   }
 
   private stops(): SavedStop[] {
@@ -246,7 +256,7 @@ export class Store extends DurableObject<Env> {
     const ids = [...new Set((url.searchParams.get('stops') ?? '').split(','))];
     const { byId } = await this.buses.stops(now);
     if (ids.length > MAX_SIDES || !ids.every((id) => byId.has(id))) return fail('unknown_stop', 400);
-    return json({ sides: await this.buses.sides(ids, this.stops().map((s) => s.stop), now) });
+    return json(await this.buses.sides(ids, this.stops().map((s) => s.stop), now));
   }
 
   /** Saving a saved stop again changes its buses and name, and leaves its place. */

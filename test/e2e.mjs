@@ -7,9 +7,11 @@
 // device signs the phone out, removes its passkey so that it cannot come back, and stays signed in itself. From
 // the approved landing page: whoever is not signed in gets it, ready for a first passkey or an earlier one,
 // whoever is signed in never sees it, its trains keep up with the reader, or stand still for a person who asked
-// for less motion, and a button answers where it was pressed. From the ask for analytics: each listed count
-// arrives, once for what happens once, holding nothing of a trip; a person who asked not to be tracked is not counted;
-// and the app works while PostHog does not answer.
+// for less motion, and a button answers where it was pressed. From the approved bus plan: a person finds, saves, reads,
+// changes and removes a bus stop beside the routes, no bus is offered that nobody can board, a bus that is not live is
+// named and never said to be missing when Metro was not heard, and trains and buses each fail alone, in words.
+// From the ask for analytics: each listed count arrives, once for what happens once, holding nothing of a trip or a
+// bus stop; a person who asked not to be tracked is not counted; and the app works while PostHog does not answer.
 // Runs the Worker locally on made-up test responses, in Chrome with a virtual passkey device, and a stand-in
 // for PostHog that takes each request and never answers it.
 // Set E2E_SHOTS to a folder to keep screenshots.
@@ -123,11 +125,12 @@ const shows = (page, words) => route(page, words).waitFor({ timeout: 10_000 });
 
 async function add(page, from, to, name) {
   await page.getByRole('button', { name: 'Add a route' }).click();
+  await page.getByRole('button', { name: /^A train route/ }).click();
   for (const [label, station] of [['Get on', from], ['Get off', to]]) {
     await page.getByRole('combobox', { name: label }).fill(station);
     await page.getByRole('option', { name: station, exact: true }).click();
   }
-  if (name) await page.getByLabel('Name').fill(name);
+  if (name) await page.locator('#add').getByLabel('Name').fill(name);
   await page.getByText('Takes the ').waitFor();
 }
 const save = (page) => page.getByRole('button', { name: 'Save route' }).click();
@@ -182,6 +185,15 @@ async function sound(page, name) {
       const [mine, number] = [unit, unit.closest('.lead').querySelector('b')].map((one) => one.getBoundingClientRect());
       if (mine.top >= number.bottom || mine.left < number.right) words.push(`"min" is not beside ${unit.closest('.lead').textContent}`);
     }
+    // The hint in an empty box is no text of the page, and the box hides what does not fit. Chrome gives an input's
+    // clientWidth without its padding.
+    for (const box of document.querySelectorAll('input[placeholder]')) {
+      if (box.value || !box.checkVisibility()) continue;
+      const { fontWeight, fontSize, fontFamily } = getComputedStyle(box, '::placeholder');
+      const ruler = new OffscreenCanvas(1, 1).getContext('2d');
+      ruler.font = `${fontWeight} ${fontSize} ${fontFamily}`;
+      if (ruler.measureText(box.placeholder).width > box.clientWidth) words.push(`cut off: ${box.placeholder}`);
+    }
     if (document.documentElement.scrollWidth > innerWidth) words.push('scrolls sideways');
     return words;
   });
@@ -205,9 +217,11 @@ async function soundInAll(page, name) {
   await page.evaluate(() => (document.documentElement.style.fontSize = ''));
   await page.emulateMedia({ colorScheme: 'light' });
 }
+/** Waits for a reply under way: Playwright passes such a read on by itself when its route goes, and answering it again then ends the test. */
+const untold = (page) => page.unrouteAll({ behavior: 'wait' });
 /** Lets a test change what the server says about the routes, for days the made-up replies do not hold. */
 async function told(page, change) {
-  await page.unroute('**/api/board*');
+  await untold(page);
   await page.route('**/api/board*', async (request) => {
     const response = await request.fetch();
     const board = await response.json();
@@ -347,7 +361,7 @@ try {
   await soundInAll(phone.page, '07-narrow-signal-lost');
   await phone.context.setOffline(false);
   await phone.page.setViewportSize({ width: 390, height: 844 });
-  await phone.page.unroute('**/api/board*');
+  await untold(phone.page);
   await phone.page.reload();
 
   await phone.page.getByRole('link', { name: 'Settings' }).click();
@@ -751,6 +765,254 @@ try {
   assert.deepEqual([...screens].sort(), ['add', 'live', 'routes', 'settings']);
   // No station, route name, code, key, cookie or browser name in anything sent.
   assert.doesNotMatch(requests.join(), /Prairie|Basalt|Nimbus|Cedar|Gym|E2E-CODE|e2e-metro-key|cookie|session=|Mozilla|a-page|with=words/i);
+
+  // Bus stops, beside the route saved before. From here the made-up Metro is told what to leave unanswered.
+  await stop();
+  await serve({ WMATA_API_KEY: KEY, SETUP_CODE: `${CODE}-3` });
+  const metro = (what = '') => fetch(`${origin}/made-up?${what}`);
+  const rider = await device(IPHONE);
+  const { page } = rider;
+  /** The name and value of each count this page sends. */
+  const sent = [];
+  page.on('request', (request) => {
+    if (request.url().endsWith('/api/count')) sent.push(...JSON.parse(request.postData()).n.map(([name, value]) => `${name} ${value}`));
+  });
+  await page.clock.install();
+  let ahead = 0;
+  /** Lets time go by, for the page and for the Worker, with Metro as `what` has it from then on. */
+  const pass = async (ms, what = '') => {
+    ahead += ms;
+    await metro(`${what}&ahead=${ahead}`);
+    await page.clock.fastForward(ms);
+  };
+  await page.goto(origin);
+  await page.getByRole('button', { name: 'Set up sign-in' }).click();
+  await page.getByLabel('Setup code').fill(`${CODE}-3`);
+  await page.getByRole('button', { name: 'Create passkey' }).click();
+  await shows(page, /^Gym/);
+
+  const finder = page.getByRole('dialog', { name: 'Find a bus stop' });
+  const box = page.getByRole('combobox', { name: 'Corner, bus or stop number' });
+  const stopSheet = page.locator('#stop-sheet');
+  const addStop = async () => {
+    await page.getByRole('button', { name: 'Add a route or a bus stop' }).click();
+    await page.getByRole('button', { name: /^A bus stop/ }).click();
+  };
+  const pick = async (words, corner) => {
+    await box.fill(words);
+    await page.getByRole('option', { name: corner }).click();
+  };
+  const southbound = stopSheet.getByRole('button', { name: /^Southbound/ });
+  const saveStop = page.getByRole('button', { name: 'Save stop' });
+  const notDone = 'No answer, so that may not have been done.';
+
+  await page.getByRole('button', { name: 'Add a route or a bus stop' }).click();
+  await soundInAll(page, '24-what-to-add');
+  await metro('down=/jStops');
+  await page.getByRole('button', { name: /^A bus stop/ }).click();
+  await sees(stopSheet, 'Metro’s bus list is not answering. Try again in a minute.');
+  await page.setViewportSize({ width: 320, height: 700 });
+  await soundInAll(page, '25-narrow-no-stop-list');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await metro();
+  await stopSheet.getByRole('button', { name: 'Try again' }).click();
+  await box.fill('zebra');
+  await sees(stopSheet, 'No stop matches. Try one street name, or a bus number.');
+  await box.fill('rain');
+  await page.getByRole('option', { name: 'Meadow Ln and Rain St M20 M22 M24' }).waitFor();
+  await soundInAll(page, '25-find-a-stop');
+
+  // The next buses are told only while they are read, and a side without a bus to board is not offered.
+  await metro('down=bus-gtfsrt');
+  await pick('cloud', /^Cloud Ave and Rain St NW/);
+  await sees(stopSheet, 'Live times are not available now.');
+  assert.doesNotMatch(await southbound.textContent(), /min|No live bus/, 'an unread bus is not said to be missing');
+  await stopSheet.getByRole('button', { name: 'Back' }).click();
+  await pass(60_000);
+  await pick('cloud', /^Cloud Ave and Rain St NW/);
+  await stopSheet.getByRole('button', { name: /^Southbound D70 to Archives [56] min D74 to Harbor Point Stop 9000005$/ }).waitFor();
+  await sees(stopSheet, 'No bus to board on this side.');
+  assert.equal(await stopSheet.locator('#stop-sides').getByRole('button').count(), 2);
+  await soundInAll(page, '26-which-way');
+
+  await southbound.click();
+  await sees(stopSheet, 'Which buses can you take southbound?');
+  for (const tick of await stopSheet.getByRole('checkbox').all()) await tick.uncheck();
+  assert.ok(await page.getByRole('button', { name: 'Pick a bus' }).isDisabled());
+  for (const tick of await stopSheet.getByRole('checkbox').all()) await tick.check();
+  await soundInAll(page, '27-which-buses');
+  await rider.context.setOffline(true);
+  await saveStop.click();
+  await sees(stopSheet, notDone);
+  await rider.context.setOffline(false);
+  await saveStop.click();
+  // Of the two buses chosen one is live, and the other is not left out unsaid.
+  const CLOUD = 'Cloud Avenue and Rain Street NW, southbound\\.$';
+  const TIME = '\\d+:\\d\\d [AP]M';
+  await shows(page, new RegExp(`^Cloud Avenue bus\\. D70 to Archives, [56] minutes, then D70 in 1[78] minutes\\. No live D74\\. Timetable ${TIME}\\. ${CLOUD}`));
+
+  await addStop();
+  await pick('14 park', /^14th St and Park Rd NW/);
+  await southbound.click();
+  await saveStop.click();
+  await shows(page, /^14th Street bus\. D50 to Archives, [34] minutes, then D5X in [89] minutes and D50 in 1[67] minutes\. 14th Street and Park Road NW, southbound\.$/);
+  // A corner with one stop has no side to pick.
+  await addStop();
+  await pick('meadow', /^Meadow Ln/);
+  await sees(stopSheet, 'M22 only ends here, so you cannot board it.');
+  await saveStop.click();
+  await shows(page, new RegExp(`^Meadow Lane bus\\. By the timetable, M20 to Meadow Hill at ${TIME}, then M20 at ${TIME} and M20 at ${TIME}\\. No live bus yet\\. No more M24 to(day|night)\\.`));
+  // Nobody can board where every bus ends its trip, so there is nothing to save.
+  await addStop();
+  await pick('harbor', /^Harbor Point/);
+  await sees(stopSheet, 'Every bus only ends its trip here, so there is none to board.');
+  assert.equal(await saveStop.count(), 0);
+  await stopSheet.getByRole('button', { name: 'Find another stop' }).click();
+  await pick('9000100', /^Orchard Rd and Gate 1/);
+  await sees(stopSheet, 'is the only bus here, with no trips today.');
+  await saveStop.click();
+  await shows(page, /^Orchard Road bus\. No more buses to(day|night)\. Orchard Road and Gate 1\.$/);
+  // Saved behind the route, and in the order saved.
+  assert.deepEqual(await page.locator('#route-list a').evaluateAll((links) => links.map((link) => link.textContent.split('.')[0])),
+    ['Gym', 'Cloud Avenue bus', '14th Street bus', 'Meadow Lane bus', 'Orchard Road bus']);
+  await soundInAll(page, '28-routes-and-stops');
+  await page.setViewportSize({ width: 320, height: 700 });
+  await soundInAll(page, '28-narrow-routes-and-stops');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  assert.equal(await page.locator('.bus').first().evaluate((drawn) => getComputedStyle(drawn).transitionDuration), '0s', 'no bus glides for a person who asked for less motion');
+  await page.emulateMedia({ reducedMotion: null });
+
+  await route(page, /^14th Street bus/).click();
+  await sees(page, 'Stop 9000001, southbound.');
+  /** The open stop's list: each bus with its minutes and clock time, and whether the first agrees with the big number. */
+  const next = async () => {
+    await page.locator('#stop-body .road-down').waitFor();
+    return page.locator('#stop-body').evaluate((open) => ({
+      number: open.querySelector('.lead b').textContent,
+      rows: [...open.querySelectorAll('.road-down li')].map((row) => row.innerText.replace(/\s+/g, ' ').trim()),
+    }));
+  };
+  const open = await next();
+  assert.match(open.rows.join('|'), /^D50 to Archives [34] min \d+:\d\d\|D5X to McPherson Sq [89] min \d+:\d\d\|D50 to L'Enfant Plaza 1[67] min \d+:\d\d(\|D\w\w to [^|]+ \d\d min \d+:\d\d){3}$/);
+  assert.ok(open.rows[0].includes(` ${open.number} min`));
+  await soundInAll(page, '29-stop');
+  await page.getByRole('button', { name: 'Change buses' }).click();
+  await stopSheet.getByRole('checkbox', { name: /^D5X/ }).uncheck();
+  await stopSheet.getByLabel('Name').fill('Work');
+  await soundInAll(page, '29-change-buses');
+  await stopSheet.getByRole('button', { name: 'Save changes' }).click();
+  await sees(page.locator('#stop-body'), /^Work\. D50 to Archives, [34] minutes, then D50 in 1[67] minutes and D50 in 2[56] minutes\./);
+  await page.goBack();
+
+  // The bus times stop alone: the trains stay as they are, and only the bus blocks say what is wrong.
+  await pass(60_000, 'down=bus-gtfsrt');
+  await shows(page, new RegExp(`^Cloud Avenue bus\\. Bus times from \\d+:\\d\\d\\. Metro’s bus list is not answering\\. D70 to Archives, about [345] minutes, then D70 in about 1[567] minutes\\. D74 by the timetable: ${TIME}\\. ${CLOUD}`));
+  await shows(page, /^Meadow Lane bus\. Metro’s bus list is not answering\. These are timetable times\. By the timetable, M20/);
+  await shows(page, /^Gym\. Red Line to Oak Gate, 14 minutes/);
+  assert.equal((await page.locator('#message').textContent()).trim(), '', 'the page as a whole reports nothing wrong');
+  await soundInAll(page, '30-bus-list-down');
+  await pass(6 * 60_000, 'down=bus-gtfsrt');
+  await shows(page, new RegExp(`^Cloud Avenue bus\\. Last known bus times\\. Metro’s bus list is not answering\\. D70 to Archives, ${TIME}, the last known time`));
+  await soundInAll(page, '30-bus-list-long-down');
+
+  // The trains stop alone.
+  await pass(60_000);
+  await shows(page, /^Work\. D50 to Archives, [34] minutes/);
+  const trainsDown = 'down=StationPrediction,rail-gtfsrt';
+  const failures = () => sent.filter((one) => one.startsWith('times_failed'));
+  const earlier = failures().length;
+  await pass(60_000, trainsDown);
+  await sees(page, /Metro’s train times are not answering\. Last updated \d+:\d\d [AP]M\./);
+  await shows(page, /^Gym\. Red Line to Oak Gate, about 1[1-4] minutes/);
+  await shows(page, /^Work\. D50 to Archives, [34] minutes/);
+  await soundInAll(page, '31-trains-down');
+  // The trains are not this screen's matter.
+  await route(page, /^Work/).click();
+  await sees(page, 'Stop 9000001, southbound.');
+  assert.equal((await page.locator('#message').textContent()).trim(), '', 'an open stop says nothing of the trains');
+  // A fault once seen: with only the trains failing, its times grew minutes old and still looked live.
+  for (let failed = 2; failed <= 5; failed++) {
+    await pass(26_000, trainsDown);
+    await sees(page.locator('#stop-body'), /^Updated (1?\d|2[0-4]) seconds? ago$/);
+  }
+  await until(() => failures().length > earlier, 'the failure is counted');
+  assert.deepEqual(failures().slice(earlier), ['times_failed unavailable'], 'failed reads in a row are one spell, though the buses still answer');
+  await page.goBack();
+
+  // No signal: about, then after 5 minutes the last known times. The open stop agrees with itself.
+  await pass(60_000);
+  await shows(page, /^Gym\. Red Line to Oak Gate, 14 minutes/);
+  await rider.context.setOffline(true);
+  await shows(page, /^Cloud Avenue bus\. D70 to Archives, about [456] minutes/);
+  assert.deepEqual([await page.locator('#route-list .hollow .bus').count(), await page.locator('#route-list .bus').count()], [4, 4], 'every bus on the roads is hollow');
+  await soundInAll(page, '32-signal-lost');
+  await route(page, /^Work/).click();
+  const unheard = await next();
+  assert.match(unheard.rows[0], /^D50 to Archives about [234] min \d+:\d\d$/);
+  assert.ok(unheard.rows[0].includes(` about ${unheard.number} min`));
+  await soundInAll(page, '32-stop-signal-lost');
+  await page.setViewportSize({ width: 320, height: 700 });
+  await soundInAll(page, '32-narrow-stop-signal-lost');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await pass(7 * 60_000);
+  await sees(page, /No signal for \d minutes\. Showing the last known times\./);
+  await sees(page.locator('#stop-body'), new RegExp(`^Work\\. D50 to L'Enfant Plaza, ${TIME}, the last known time`));
+  const lastKnown = await next();
+  assert.match(lastKnown.rows[0], /^D50 to L'Enfant Plaza \d+:\d\d$/);
+  assert.ok(lastKnown.rows[0].endsWith(` ${lastKnown.number}`));
+  await soundInAll(page, '33-stop-last-known');
+  await page.goBack();
+  await shows(page, new RegExp(`^Work\\. D50 to L'Enfant Plaza, ${TIME}, the last known time`));
+  await soundInAll(page, '33-last-known');
+
+  // Metro drops a stop from its list. The answer that finds the list a day old still comes from it, and the new one is
+  // read meanwhile.
+  await rider.context.setOffline(false);
+  await pass(26 * 3_600_000, 'gone=9000005');
+  const listed = () => page.evaluate(async () => (await (await fetch('/api/bus/stops')).text()).includes('9000005'));
+  for (let i = 0; (await listed()) && i < 50; i++) await new Promise((r) => setTimeout(r, 100));
+  await page.reload();
+  await route(page, /^Cloud Avenue bus\. No longer listed\./).click();
+  await page.getByRole('button', { name: 'Find another stop' }).waitFor();
+  await soundInAll(page, '34-no-longer-listed');
+  assert.equal(await page.getByRole('button', { name: 'Change buses' }).count(), 0);
+  await page.getByRole('button', { name: 'Find another stop' }).click();
+  await finder.getByRole('button', { name: 'Cancel' }).click();
+  await rider.context.setOffline(true);
+  await page.getByRole('button', { name: 'Remove stop' }).click();
+  await sees(page, notDone);
+  await rider.context.setOffline(false);
+  await page.getByRole('button', { name: 'Remove stop' }).click();
+  await shows(page, /^Work/);
+  assert.equal(await route(page, /^Cloud Avenue bus/).count(), 0);
+
+  // Twenty stops are the most.
+  await page.evaluate(async () => {
+    for (let gate = 1; gate <= 17; gate++)
+      await fetch('/api/bus/saved', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ stop: String(9_000_100 + gate), buses: ['C99'], name: `Gate ${gate}` }) });
+  });
+  await addStop();
+  await pick('cloud station', /^Cloud Station/);
+  await saveStop.click();
+  await sees(stopSheet, 'Remove a bus stop before saving another.');
+  await stopSheet.getByRole('button', { name: 'Cancel' }).click();
+
+  // Bus stops alone are a list, not an empty one.
+  await route(page, /^Gym/).click();
+  await page.getByRole('button', { name: 'Delete route' }).click();
+  await route(page, /^Gym/).waitFor({ state: 'detached' });
+  await shows(page, /^Work\. D50 to Archives/);
+  assert.equal(await page.locator('#empty').isVisible(), false);
+
+  // A sign-in that ended while a stop is open leaves none of it behind.
+  await route(page, /^Work/).click();
+  await sees(page, 'Stop 9000001, southbound.');
+  await rider.context.clearCookies();
+  await wake(rider);
+  await signIn(page).first().waitFor();
+  assert.equal(await page.locator('#route-list li, #stop-body > *').count(), 0, 'no saved stop is left on the page');
+  assert.doesNotMatch(sent.join(), /stop|bus|\bwork\b|cloud|street|lane|road|\d/i, 'no count tells that a bus stop was saved or opened, or which');
 
   assert.ok(bodies.length > 10);
   assert.ok(bodies.every((body) => !body.includes(KEY)), 'no response carries the Metro key');
