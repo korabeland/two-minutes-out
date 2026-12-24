@@ -57,6 +57,9 @@ describe('a stranger', () => {
     ['GET', 'bus/saved'],
     ['POST', 'bus/saved'],
     ['DELETE', 'bus/saved/9000001'],
+    ['GET', 'share'],
+    ['POST', 'share'],
+    ['DELETE', 'share'],
     ['GET', 'auth/devices'],
     ['DELETE', `auth/devices/${'0'.repeat(64)}`],
     ['DELETE', 'auth/passkeys/owner-passkey'],
@@ -447,10 +450,7 @@ describe('saved routes', () => {
     });
     const metro = (trains: unknown[], trips: ReturnType<typeof trip>[]) =>
       vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
-        if (url.includes('/GetPrediction/')) {
-          const asked = url.split('/').at(-1)!.split(',');
-          return Promise.resolve(Response.json({ Trains: trains.filter((t: any) => asked.includes(t.LocationCode)) }));
-        }
+        if (url.includes('/GetPrediction/')) return Promise.resolve(Response.json({ Trains: trains }));
         if (url.endsWith('tripupdates.pb')) return Promise.resolve(new Response(tripFeed(trips, Date.now())));
         return madeUpWmata(url, init);
       });

@@ -9,7 +9,7 @@ import {
   type BusStop,
   type BusTrip,
 } from './wmata';
-import type { Kept } from './board';
+import { Allowance, Pace, Recent, WAIT, within, type Kept } from './reads';
 
 export interface SavedStop {
   stop: string;
@@ -41,11 +41,7 @@ const DAY = 24 * 60 * 60 * 1000;
 const FEED_FOR = 20_000;
 /** Seconds. Live times further ahead than this are not believed. */
 const HORIZON = 90 * 60;
-/** Buses hold an answer that also carries trains no longer than this. */
-const WAIT = 3_000;
-/** WMATA allows 10 requests a second, and a first look can need a timetable for every saved stop. */
-const SPACING = 110;
-/** The trains share that allowance, so a timetable refused once is asked again when its second has passed. */
+/** The trains share WMATA's 10 requests a second, so a timetable refused once is asked again when its second has passed. */
 const AGAIN = 1_000;
 const SHOWN = 6;
 /**
@@ -162,9 +158,10 @@ class Timetable {
   }
 }
 
-/** How many more timetables a request may ask WMATA for. */
+/** How many more timetables a request may ask WMATA for, and what has to settle before the first. */
 interface Budget {
   left: number;
+  after?: Promise<unknown>;
 }
 
 /** How the newest read of the live feed went: why it failed, or null. */
@@ -213,22 +210,13 @@ export function corners(stops: BusStop[]): Corner[] {
 const soonest = (coming: Coming[]) =>
   coming.filter((one, i) => i < SHOWN || coming.findIndex(({ bus }) => bus === one.bus) === i);
 
-/** The answer, or null when it takes longer than the time given; the work carries on. */
-function within<T>(work: Promise<T>, ms: number): Promise<T | null> {
-  let timer: ReturnType<typeof setTimeout>;
-  return Promise.race([work, new Promise<null>((done) => (timer = setTimeout(done, ms, null)))]).finally(() =>
-    clearTimeout(timer),
-  );
-}
-
-export class Buses {
+/** The stop list and the live feed. One read of each serves everyone, whichever stops they saved. */
+export class BusFeeds {
   private list: StopList | null = null;
   private listRead: Promise<StopList> | null = null;
   private feed: { at: number; read: Promise<Heard> } | null = null;
   /** The latest good read of the live feed. Only in memory: no past arrivals are stored. */
   private last: { bytes: Uint8Array; time: number } | null = null;
-  private readonly timetables = new Map<string, Entry>();
-  private queue: Promise<unknown> = Promise.resolve();
 
   constructor(
     private readonly wmata: () => Wmata,
@@ -265,7 +253,7 @@ export class Buses {
   }
 
   /** Reads the live feed unless a read is new enough, and says why the newest one failed, if it did. */
-  private live(now: number): Promise<Heard> {
+  live(now: number): Promise<Heard> {
     if (!this.feed || now - this.feed.at >= FEED_FOR) {
       const read = this.wmata()
         .busFeed()
@@ -280,6 +268,33 @@ export class Buses {
     return this.feed.read;
   }
 
+  /** The latest read's rows for these stops. */
+  heard(stops: string[]): BusArrival[] {
+    return this.last ? parseBusFeed(this.last.bytes, stops).arrivals : [];
+  }
+
+  /** Seconds since WMATA made the feed in use, or null without one. */
+  age(): number | null {
+    return this.last ? Math.max(0, Math.round(Date.now() / 1000 - this.last.time)) : null;
+  }
+}
+
+/**
+ * What is shown for one side's stops: the owner's, or the friends'. Timetables say which stops are saved, so each side
+ * holds its own. Friends' side has an `allowance`, and asks for no timetable once that is used up.
+ */
+export class Buses {
+  private readonly timetables = new Recent<Entry>();
+
+  constructor(
+    private readonly wmata: () => Wmata,
+    private readonly kept: Kept,
+    private readonly later: (work: Promise<unknown>) => void,
+    private readonly feeds: BusFeeds,
+    private readonly pace: Pace,
+    private readonly allowance?: Allowance,
+  ) {}
+
   /**
    * One stop's timetable for one day, or null when it cannot be read. Only a saved stop's is written to
    * storage; one looked at while adding stays in memory, so storage never says where someone has looked.
@@ -293,15 +308,20 @@ export class Buses {
     }
     // A failed read is tried again after a while, not by every request.
     if (!entry || now - entry.at >= FEED_FOR) {
-      if (budget.left <= 0) return Promise.resolve(null);
+      const may = () => budget.left > 0 && (!this.allowance || this.allowance.take());
+      if (!may()) return Promise.resolve(null);
       budget.left--;
-      const ask = () => this.paced(() => this.wmata().busSchedule(stop, date));
+      const ask = async () => {
+        await budget.after;
+        await this.pace.turn(!!this.allowance);
+        return this.wmata().busSchedule(stop, date);
+      };
       const read: Entry = {
         at: now,
         stored: false,
         value: ask()
           .catch(async (error) => {
-            if (budget.left <= 0) throw error;
+            if (!may()) throw error;
             budget.left--;
             await new Promise((done) => setTimeout(done, AGAIN));
             return ask();
@@ -327,13 +347,6 @@ export class Buses {
         }),
       );
     return held.value;
-  }
-
-  private paced<T>(load: () => Promise<T>): Promise<T> {
-    const turn = this.queue;
-    const work = turn.then(load);
-    this.queue = turn.then(() => new Promise((done) => setTimeout(done, SPACING)));
-    return work;
   }
 
   /** The stop's timetable over the days that matter now. */
@@ -362,11 +375,6 @@ export class Buses {
   forget(stop: string): void {
     for (const key of this.kept.keys(`bus-times:${stop}:`)) this.kept.drop(key);
     for (const key of this.timetables.keys()) if (key.startsWith(`bus-times:${stop}:`)) this.timetables.delete(key);
-  }
-
-  /** The latest read's rows for these stops. */
-  private heard(stops: string[]): BusArrival[] {
-    return this.last ? parseBusFeed(this.last.bytes, stops).arrivals : [];
   }
 
   private arriving(heard: BusArrival[], stop: string, buses: string[], timetable: Timetable | null, now: number) {
@@ -400,11 +408,6 @@ export class Buses {
       }));
   }
 
-  /** Seconds since WMATA made the feed in use, or null without one. */
-  private age(): number | null {
-    return this.last ? Math.max(0, Math.round(Date.now() / 1000 - this.last.time)) : null;
-  }
-
   /**
    * The bus part of an answer. It never throws: whatever cannot be read is said here. No timetable is asked for
    * before this answer's `trains` settle, so it cannot make WMATA refuse one of them. Timetables still going out
@@ -424,20 +427,18 @@ export class Buses {
     try {
       this.prune(now);
       const list = within(
-        this.stops(now).catch(() => null),
+        this.feeds.stops(now).catch(() => null),
         WAIT,
       );
-      const budget = { left: TIMETABLES_PER_BOARD };
-      // The results are dropped: kept, each answer would stay in memory as part of the next one's queue.
-      this.queue = Promise.allSettled([this.queue, trains]).then(() => {});
+      const budget = { left: TIMETABLES_PER_BOARD, after: Promise.allSettled([trains]) };
       const [read, known, timetables] = await Promise.all([
-        within(this.live(now), WAIT),
+        within(this.feeds.live(now), WAIT),
         list,
         Promise.all(saved.map((s) => this.day(s.stop, now, true, WAIT, budget))),
       ]);
-      const heard = this.heard(saved.map((s) => s.stop));
+      const heard = this.feeds.heard(saved.map((s) => s.stop));
       return {
-        ageSeconds: this.age(),
+        ageSeconds: this.feeds.age(),
         unread: read ? read.unread : ('unavailable' as const),
         stops: saved.map((stop, i) => {
           const found = known?.byId.get(stop.stop);
@@ -468,13 +469,13 @@ export class Buses {
 
   /** The sides of a corner, for choosing one while adding a stop. */
   async sides(ids: string[], savedIds: string[], now: number) {
-    const list = await this.stops(now);
+    const list = await this.feeds.stops(now);
     const budget = { left: TIMETABLES_PER_CORNER };
     const [read, timetables] = await Promise.all([
-      within(this.live(now), WAIT),
+      within(this.feeds.live(now), WAIT),
       Promise.all(ids.map((id) => this.day(id, now, savedIds.includes(id), 3 * WAIT, budget))),
     ]);
-    const heard = this.heard(ids);
+    const heard = this.feeds.heard(ids);
     return {
       /** Why the live times could not be read. A bus without a next time then does not mean that none is due. */
       unread: read ? read.unread : ('unavailable' as const),

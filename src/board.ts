@@ -1,5 +1,6 @@
 // What the page shows for the saved routes, built from WMATA's answers.
 import { follow, type Coming } from './live';
+import { Reads, WAIT, within, type Kept } from './reads';
 import { Network, type Leg } from './routes';
 import { Wmata, WmataError, type Prediction, type TravelInfo } from './wmata';
 
@@ -7,7 +8,7 @@ export interface SavedRoute {
   id: number;
   from: string;
   to: string;
-  /** What the owner calls it, or null. */
+  /** What the person who saved it calls it, or null. */
   name: string | null;
 }
 
@@ -15,39 +16,23 @@ const DAY = 24 * 60 * 60 * 1000;
 /** Short enough that data is never much older than one refresh; long enough for two devices to share a read. */
 const LIVE_FOR = 15_000;
 
-/** Storage that outlives the object's memory, which Cloudflare clears after seconds without a request. */
-export interface Kept {
-  get(key: string): { at: number; value: unknown } | null;
-  put(key: string, at: number, value: unknown): void;
-  keys(prefix: string): string[];
-  drop(key: string): void;
-}
-
-/** Holds what was last read so that one WMATA request serves every device and route. */
+/**
+ * `shared` holds the reads that serve everyone. Travel times say which routes are saved, so each board holds its own.
+ * Friends' board is `sparing`: theirs are only in memory, which is often lost, so it reads the open route's alone.
+ */
 export class Board {
-  private cache = new Map<string, { at: number; value: Promise<unknown> }>();
+  private readonly travels = new Reads();
 
   constructor(
     private readonly wmata: () => Wmata,
     private readonly kept: Kept,
     private readonly later: (work: Promise<unknown>) => void,
+    private readonly shared: Reads,
+    private readonly sparing = false,
   ) {}
 
-  private async read<T>(key: string, maxAge: number, now: number, load: () => Promise<T>) {
-    let entry = this.cache.get(key);
-    if (!entry || now - entry.at >= maxAge) {
-      entry = { at: now, value: load() };
-      this.cache.set(key, entry);
-      const failed = entry;
-      failed.value.catch(() => {
-        if (this.cache.get(key) === failed) this.cache.delete(key);
-      });
-    }
-    return { at: entry.at, value: (await entry.value) as T };
-  }
-
   private async readAndKeep<T>(key: string, now: number, load: () => Promise<T>): Promise<T> {
-    const { value } = await this.read(key, LIVE_FOR, now, load);
+    const { value } = await (key.startsWith('travel:') ? this.travels : this.shared).read(key, LIVE_FOR, now, load);
     this.kept.put(key, now, value);
     return value;
   }
@@ -77,6 +62,12 @@ export class Board {
     await this.readAndKeep(`travel:${from}:${to}`, now, () => this.wmata().travelInfo(from, to)).catch(() => {});
   }
 
+  /** Holds the answer until the open route's time and fare are there, if they are not yet and come soon. */
+  private async openTravel({ from, to }: SavedRoute, now: number): Promise<void> {
+    const entry = this.kept.get(`travel:${from}:${to}`);
+    if (!entry || now - entry.at >= DAY) await within(this.learnTravel(from, to, now), WAIT);
+  }
+
   async network(now: number): Promise<Network> {
     const [stations, lines] = await Promise.all([this.stations(now), this.lines(now)]);
     return new Network(stations, lines);
@@ -96,9 +87,9 @@ export class Board {
     const network = await this.network(now);
     const legs = network.station(from) && network.station(to) && network.legs(from, to);
     if (!legs?.length) return null;
-    const travel = await this.read(`travel:${from}:${to}`, LIVE_FOR, now, () => this.wmata().travelInfo(from, to)).catch(
-      () => null,
-    );
+    const travel = await this.travels
+      .read(`travel:${from}:${to}`, LIVE_FOR, now, () => this.wmata().travelInfo(from, to))
+      .catch(() => null);
     return { ...drawn(network, { from, to }, legs), travel: travel?.value ?? null };
   }
 
@@ -110,9 +101,6 @@ export class Board {
     const planned = routes.map(plan);
     const chosen = routes.find((route) => route.id === open?.id);
     const live = chosen && plan(open!.turned ? { ...chosen, from: chosen.to, to: chosen.from } : chosen);
-    const starts = [
-      ...new Set([...planned, ...(live ? [live] : [])].flatMap((p) => network.codes(p.route.from))),
-    ].sort();
     // Alerts, outages and trip times may fail alone and leave the trains; a key fault is the whole board's.
     const optional = <T>(feed: Promise<T>) =>
       feed.catch((error) => {
@@ -120,13 +108,20 @@ export class Board {
         return null;
       });
     const [trains, incidents, outages, trips] = await Promise.all([
-      this.read(`trains:${starts}`, LIVE_FOR, now, () => wmata.nextTrains(starts)),
-      optional(this.read('incidents', LIVE_FOR, now, () => wmata.incidents())),
-      optional(this.read('elevators', LIVE_FOR, now, () => wmata.elevatorOutages())),
-      live ? optional(this.read('trips', LIVE_FOR, now, () => wmata.tripUpdates())) : null,
+      // The trains of every station, so that the answer holds for whoever asks next.
+      routes.length ? this.shared.read('trains', LIVE_FOR, now, () => wmata.nextTrains()) : { at: now, value: [] },
+      optional(this.shared.read('incidents', LIVE_FOR, now, () => wmata.incidents())),
+      optional(this.shared.read('elevators', LIVE_FOR, now, () => wmata.elevatorOutages())),
+      live ? optional(this.shared.read('trips', LIVE_FOR, now, () => wmata.tripUpdates())) : null,
+      live && this.sparing ? this.openTravel(live.route, now) : null,
     ]);
     const readAt = [trains, incidents, outages, trips].flatMap((feed) => (feed ? [feed.at] : []));
 
+    const travel = ({ from, to }: SavedRoute) => {
+      const key = `travel:${from}:${to}`;
+      const found = this.sparing ? this.kept.get(key) : this.stored(key, now, () => wmata.travelInfo(from, to));
+      return (found?.value ?? null) as TravelInfo | null;
+    };
     const describe = ({ route, legs }: { route: SavedRoute; legs: Leg[] }, coming: Coming[]) => {
       // A train past its line's usual ends can be on a line the planned way does not name; its alerts count.
       const lines = [...new Set([...legs.flatMap((l) => l.lines), ...coming.map((t) => t.train.line)])];
@@ -136,10 +131,7 @@ export class Board {
         name: route.name,
         ...drawn(network, route, legs),
         changes: legs.slice(1).map((l) => network.name(l.from)),
-        travel:
-          this.stored<TravelInfo | null>(`travel:${route.from}:${route.to}`, now, () =>
-            wmata.travelInfo(route.from, route.to),
-          )?.value ?? null,
+        travel: travel(route),
         trains: coming.map(({ train, serves }) => ({
           line: train.line,
           destination: train.destinationName,

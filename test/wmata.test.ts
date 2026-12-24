@@ -30,14 +30,14 @@ describe('the real-time rail feeds', () => {
 
 describe('the JSON feeds', () => {
   it('keep a train with no destination code and one with no line', async () => {
-    const trains = await wmata.nextTrains(['B03']);
+    const trains = (await wmata.nextTrains()).filter((t) => t.station === 'B03');
     expect(trains).toHaveLength(6);
     expect(trains[0]).toMatchObject({ line: 'RD', destinationName: 'Yarrow Cmmns', destinationCode: null, min: '5' });
     expect(trains[5]).toMatchObject({ line: null, min: null, cars: null });
   });
 
   it('leave out a train length WMATA does not know', async () => {
-    const trains = await wmata.nextTrains(['B10']);
+    const trains = (await wmata.nextTrains()).filter((t) => t.station === 'B10');
     expect(trains.filter((t) => t.destinationName === 'Yarrow Commons' && t.min === '7').map((t) => t.cars)).toEqual(['8', null]);
   });
 

@@ -1,4 +1,4 @@
-// The one Durable Object: passkeys, sessions, saved routes and bus stops, and the cache of WMATA reads.
+// The one Durable Object: passkeys, sessions, saved routes and bus stops, the friend link, and the cache of WMATA reads.
 // Sign-in runs here because a Durable Object is allowed far more computing per request than
 // the free plan's Worker.
 import {
@@ -11,9 +11,12 @@ import {
 } from '@simplewebauthn/server';
 import { DurableObject } from 'cloudflare:workers';
 import { name as appName } from '../app-name.json';
-import { Board, type Kept, type SavedRoute } from './board';
-import { Buses, type SavedStop } from './buses';
-import { Wmata, WmataError } from './wmata';
+import { Answers, fail, json, newRoute, newStop, orUnanswered } from './answers';
+import { Board, type SavedRoute } from './board';
+import { Buses, BusFeeds, type SavedStop } from './buses';
+import { Friends } from './friends';
+import { Pace, Reads, type Kept } from './reads';
+import { Wmata } from './wmata';
 
 export interface Env {
   STORE: DurableObjectNamespace<Store>;
@@ -34,25 +37,19 @@ export const SESSION_LIFE = 90 * DAY;
 const RENEW_AFTER = 60 * 60 * 1000;
 const CHALLENGE_LIFE = 5 * 60 * 1000;
 const MAX_CHALLENGES = 50;
-const MAX_ROUTES = 20;
-const MAX_STOPS = 20;
-/** Bounds the timetables one request may read. */
-const MAX_SIDES = 20;
-const MAX_STOP_NAME = 18;
-const MAX_NAME = 40;
 const COOKIE = '__Host-session';
-
-const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
-  Response.json(body, { status, headers: { 'cache-control': 'no-store', ...headers } });
-const fail = (error: string, status: number) => json({ error }, status);
-/** WMATA did not answer, with whatever else was read `beside` that. */
-const unanswered = ({ reason }: WmataError, beside: object = {}) =>
-  json({ error: reason, ...beside }, reason === 'unavailable' ? 502 : 503);
 
 const hash = async (value: string) =>
   [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)))]
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
+
+/** 32 random bytes, in characters that need no change in an address. */
+const newSecret = () =>
+  btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
+    .replaceAll('+', '-')
+    .replaceAll('/', '_')
+    .replace('=', '');
 
 /** What a browser says it runs on. Only this is kept: no address, no version. */
 const deviceOf = (request: Request): string => {
@@ -73,8 +70,9 @@ const cookieHeader = (value: string, life: number) =>
 
 export class Store extends DurableObject<Env> {
   private readonly sql: SqlStorage;
-  private readonly board: Board;
-  private readonly buses: Buses;
+  private readonly answers: Answers;
+  private readonly feeds: BusFeeds;
+  private readonly friends: Friends;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -97,8 +95,17 @@ export class Store extends DurableObject<Env> {
     };
     const wmata = () => new Wmata(this.env.WMATA_API_KEY);
     const later = (work: Promise<unknown>) => ctx.waitUntil(work);
-    this.board = new Board(wmata, kept, later);
-    this.buses = new Buses(wmata, kept, later);
+    const shared = new Reads();
+    const pace = new Pace();
+    this.feeds = new BusFeeds(wmata, kept, later);
+    this.answers = new Answers(
+      new Board(wmata, kept, later, shared),
+      new Buses(wmata, kept, later, this.feeds, pace),
+      this.feeds,
+    );
+    this.friends = new Friends(() => this.env.WMATA_API_KEY, kept, later, shared, this.feeds, pace, async (secret) =>
+      this.sql.exec('SELECT 1 FROM friend_link WHERE hash = ?', await hash(secret)).toArray().length > 0,
+    );
     // Earlier versions stored rides and fed them from a timer. Both go on the first wake after a publish.
     // Never deleteAll(): sign-in and saved routes share this storage.
     this.sql.exec('DROP TABLE IF EXISTS readings; DROP TABLE IF EXISTS rides;');
@@ -113,6 +120,7 @@ export class Store extends DurableObject<Env> {
         from_name TEXT NOT NULL, to_name TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS stops (stop TEXT PRIMARY KEY, buses TEXT NOT NULL, name TEXT NOT NULL,
         after_route INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS friend_link (hash TEXT PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS passkey_uses (passkey TEXT PRIMARY KEY, device TEXT NOT NULL, at INTEGER NOT NULL);
     `);
     // Tables made by earlier versions lack these. A version gone back to must still be able to write to them, so
@@ -130,6 +138,8 @@ export class Store extends DurableObject<Env> {
     const url = new URL(request.url);
     const action = `${request.method} ${url.pathname}`;
     const now = Date.now();
+    // First, so that nothing below, sign-in included, ever runs for a friend.
+    if (url.pathname.startsWith('/api/friend/')) return this.friends.answer(request, now);
     // A browser always names the page a write came from; refusing others stops cross-site writes.
     if (request.method !== 'GET' && request.headers.get('origin') !== url.origin) return fail('wrong_origin', 403);
 
@@ -178,6 +188,12 @@ export class Store extends DurableObject<Env> {
       else this.removePasskey(end[2]!, session);
       return json(this.access(session, now));
     }
+    if (action === 'GET /api/share') return json({ link: this.friendLink() });
+    if (action === 'POST /api/share') return this.share();
+    if (action === 'DELETE /api/share') {
+      this.sql.exec('DELETE FROM friend_link');
+      return json({ link: null });
+    }
     if (action === 'GET /api/routes') return json({ routes: this.routes() });
     const remove = /^DELETE \/api\/routes\/(\d+)$/.exec(action);
     if (remove) {
@@ -188,31 +204,47 @@ export class Store extends DurableObject<Env> {
     const removeStop = /^DELETE \/api\/bus\/saved\/(\d+)$/.exec(action);
     if (removeStop) {
       this.sql.exec('DELETE FROM stops WHERE stop = ?', removeStop[1]);
-      this.buses.forget(removeStop[1]!);
+      this.answers.buses.forget(removeStop[1]!);
       return json({ stops: this.stops() });
     }
-    try {
-      if (action === 'GET /api/bus/stops') return json({ corners: (await this.buses.stops(now)).corners });
-      if (action === 'GET /api/bus/corner') return await this.corner(url, now);
-      if (action === 'POST /api/bus/saved') return await this.saveStop(body, now);
-      if (action === 'GET /api/stations') return json({ stations: await this.board.stationList(now) });
-      if (action === 'GET /api/board') {
+    return orUnanswered(this.look(action, url, body, now));
+  }
+
+  private async look(action: string, url: URL, body: any, now: number): Promise<Response> {
+    switch (action) {
+      case 'GET /api/bus/stops':
+        return this.answers.corners(now);
+      case 'GET /api/bus/corner':
+        return this.answers.corner(url, this.stops(), now);
+      case 'POST /api/bus/saved':
+        return this.saveStop(body, now);
+      case 'GET /api/stations':
+        return this.answers.stations(now);
+      case 'GET /api/way':
+        return this.answers.way(url, now);
+      case 'POST /api/routes':
+        return this.addRoute(body, now);
+      case 'GET /api/board': {
         const open = url.searchParams.get('live');
         const live = open === null ? undefined : { id: Number(open), turned: url.searchParams.has('turned') };
-        // A route's own screen shows no buses, so looking at one reads none.
-        return live ? json(await this.board.board(this.routes(), now, live)) : await this.answer(now);
+        return this.answers.trips({ routes: this.routes(), stops: this.stops() }, live, now);
       }
-      if (action === 'GET /api/way') {
-        const [from, to] = ['from', 'to'].map((end) => url.searchParams.get(end) ?? '') as [string, string];
-        const way = await this.board.way(from, to, now);
-        return way ? json(way) : fail('no_way', 404);
-      }
-      if (action === 'POST /api/routes') return await this.addRoute(body, now);
-    } catch (error) {
-      if (error instanceof WmataError) return unanswered(error);
-      throw error;
     }
     return fail('not_found', 404);
+  }
+
+  /** The hash of the link friends come in by, or null while there is none. */
+  private friendLink(): string | null {
+    return this.sql.exec<{ hash: string }>('SELECT hash FROM friend_link').toArray()[0]?.hash ?? null;
+  }
+
+  /** Makes the one link there is, in place of any before it. Its secret is in this answer and is never stored. */
+  private async share(): Promise<Response> {
+    const secret = newSecret();
+    const link = await hash(secret);
+    this.sql.exec('DELETE FROM friend_link');
+    this.sql.exec('INSERT INTO friend_link VALUES (?)', link);
+    return json({ link, secret });
   }
 
   // Names are stored too, so the list still reads when Metro cannot be reached.
@@ -225,24 +257,6 @@ export class Store extends DurableObject<Env> {
       .toArray();
   }
 
-  /**
-   * Trains and buses, read beside each other. Each can fail only for itself: buses say so in their own part, and
-   * when the trains fail the answer is that failure with the buses beside it.
-   */
-  private async answer(now: number): Promise<Response> {
-    const rail = this.board.board(this.routes(), now);
-    const buses = this.buses.board(this.stops(), now, rail);
-    const trains = await rail.catch((error) => {
-      if (error instanceof WmataError) return error;
-      throw error;
-    });
-    const read = Date.now();
-    const bus = await buses;
-    if (trains instanceof WmataError) return unanswered(trains, { buses: bus });
-    // The trains kept ageing while the buses were awaited.
-    return json({ ...trains, ageSeconds: trains.ageSeconds + Math.round((Date.now() - read) / 1000), buses: bus });
-  }
-
   private stops(): SavedStop[] {
     return this.sql
       .exec<{ stop: string; buses: string; name: string; after: number }>(
@@ -252,55 +266,34 @@ export class Store extends DurableObject<Env> {
       .map((row) => ({ ...row, buses: JSON.parse(row.buses) as string[] }));
   }
 
-  private async corner(url: URL, now: number): Promise<Response> {
-    const ids = [...new Set((url.searchParams.get('stops') ?? '').split(','))];
-    const { byId } = await this.buses.stops(now);
-    if (ids.length > MAX_SIDES || !ids.every((id) => byId.has(id))) return fail('unknown_stop', 400);
-    return json(await this.buses.sides(ids, this.stops().map((s) => s.stop), now));
-  }
-
   /** Saving a saved stop again changes its buses and name, and leaves its place. */
   private async saveStop(body: any, now: number): Promise<Response> {
-    const { byId } = await this.buses.stops(now);
-    const { stop, buses } = body;
-    const found = typeof stop === 'string' ? byId.get(stop) : undefined;
-    if (!found) return fail('unknown_stop', 400);
-    if (!Array.isArray(buses) || !buses.length || !buses.every((bus) => found.routes.includes(bus)))
-      return fail('unknown_bus', 400);
-    const name = typeof body.name === 'string' ? body.name.trim() : '';
-    if (!name || name.length > MAX_STOP_NAME) return fail('bad_name', 400);
-    const stops = this.stops();
-    if (stops.length >= MAX_STOPS && !stops.some((s) => s.stop === stop)) return fail('too_many_stops', 400);
+    const { byId } = await this.feeds.stops(now);
+    const stop = newStop(body, this.stops(), byId);
+    if (typeof stop === 'string') return fail(stop, 400);
     // The highest route number ever used, so deleting routes never moves a stop past a newer one.
     const after =
       this.sql.exec<{ seq: number }>("SELECT seq FROM sqlite_sequence WHERE name = 'routes'").toArray()[0]?.seq ?? 0;
     this.sql.exec(
       'INSERT INTO stops VALUES (?, ?, ?, ?) ON CONFLICT (stop) DO UPDATE SET buses = excluded.buses, name = excluded.name',
-      stop,
-      JSON.stringify([...new Set(buses)]),
-      name,
+      stop.stop,
+      JSON.stringify(stop.buses),
+      stop.name,
       after,
     );
     return json({ stops: this.stops() });
   }
 
   private async addRoute(body: any, now: number): Promise<Response> {
-    const network = await this.board.network(now);
-    const { from, to } = body;
-    if (typeof from !== 'string' || typeof to !== 'string' || !network.station(from) || !network.station(to))
-      return fail('unknown_station', 400);
-    if (network.place(from) === network.place(to)) return fail('same_station', 400);
-    if (!network.legs(from, to)) return fail('no_way', 400);
-    if (body.name !== undefined && typeof body.name !== 'string') return fail('bad_request', 400);
-    const name = body.name?.trim() || null;
-    if (name && name.length > MAX_NAME) return fail('long_name', 400);
-    const routes = this.routes();
-    const saved = routes.find((r) => r.from === from && r.to === to);
+    const { board } = this.answers;
+    const network = await board.network(now);
+    const route = newRoute(body, this.routes(), network);
+    if (typeof route === 'string') return fail(route, 400);
+    const { from, to, name, saved } = route;
     // Saving a route again with a name renames it.
     if (saved) {
       if (name) this.sql.exec('UPDATE routes SET name = ? WHERE id = ?', name, saved.id);
     } else {
-      if (routes.length >= MAX_ROUTES) return fail('too_many_routes', 400);
       this.sql.exec(
         'INSERT INTO routes (from_code, to_code, from_name, to_name, name) VALUES (?, ?, ?, ?, ?)',
         from,
@@ -309,7 +302,7 @@ export class Store extends DurableObject<Env> {
         network.name(to),
         name,
       );
-      await this.board.learnTravel(from, to, now);
+      await board.learnTravel(from, to, now);
     }
     return json({ routes: this.routes() });
   }
