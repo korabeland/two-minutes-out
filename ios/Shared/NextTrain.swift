@@ -12,7 +12,7 @@ struct NextTrain: ActivityAttributes {
     var trip: String?
     /// Null when no train is coming.
     var due: Date?
-    /// "boarding" or "arriving", when the train was at the platform at the time of the check.
+    /// "boarding" or "arriving", when the train was already at the platform.
     var here: String?
     var then: Date?
     var readAt: Date
@@ -26,25 +26,25 @@ struct NextTrain: ActivityAttributes {
 
 extension NextTrain.ContentState {
   /// Follows the train of `last` while it is still coming, else the next one there is time to count to.
-  init(_ reading: Reading, after last: Self? = nil) {
-    let trains = reading.coming
-    let same = last?.due.flatMap { Reading.nearest(to: $0, line: last?.line, trip: last?.trip, in: trains) }
-    let index = same ?? trains.firstIndex { !$0.isHere } ?? trains.indices.first
-    let next = index.map { trains[$0] }
-    (lines, words) = takes(reading.route, next: next?.train)
+  init(_ moment: Moment, after last: Self? = nil) {
+    let trains = moment.trains
+    let same = last?.due.flatMap { Reading.nearest(to: $0, line: last?.line, trip: last?.trip, in: trains.map(\.coming)) }
+    let index = same ?? trains.firstIndex { $0.minutes > 0 } ?? trains.indices.first
+    let next = index.map { trains[$0].coming }
+    (lines, words) = takes(moment.route, next: next?.train)
     line = next?.train.line
     trip = next?.trip
     due = next?.due
-    here = next.flatMap { $0.isHere ? ($0.train.min == "BRD" ? "boarding" : "arriving") : nil }
-    then = index.flatMap { trains.indices.contains($0 + 1) ? trains[$0 + 1].due : nil }
-    readAt = reading.readAt
+    here = index.flatMap { trains[$0].minutes == 0 ? (next?.train.min == "BRD" ? "boarding" : "arriving") : nil }
+    then = index.flatMap { trains.indices.contains($0 + 1) ? trains[$0 + 1].coming.due : nil }
+    readAt = moment.reading.readAt
   }
 
   /// When the card stops counting: five minutes after the check, or when the train is due if that is sooner. A train at
-  /// the platform was due at the check itself, and keeps the minute for which the app says "Now".
+  /// the platform is due already, and keeps the minute for which the app says "Now".
   var goesOld: Date {
     let old = readAt.addingTimeInterval(Reading.lastKnownAfter)
-    return due.map { min(old, max($0, readAt.addingTimeInterval(60))) } ?? old
+    return due.map { min(old, here == nil ? $0 : $0.addingTimeInterval(60)) } ?? old
   }
 }
 
@@ -54,11 +54,11 @@ enum LockScreen {
     Activity<NextTrain>.activities.first { $0.activityState == .active || $0.activityState == .stale }?.attributes.route
   }
 
-  static func show(_ reading: Reading) async throws {
+  static func show(_ moment: Moment) async throws {
     await remove()
-    let state = NextTrain.ContentState(reading)
+    let state = NextTrain.ContentState(moment)
     _ = try Activity.request(
-      attributes: NextTrain(route: reading.route.id, station: reading.route.from),
+      attributes: NextTrain(route: moment.route.id, station: moment.route.from),
       content: .init(state: state, staleDate: state.goesOld))
   }
 
@@ -69,7 +69,7 @@ enum LockScreen {
   /// An open app passes on what it reads.
   static func tell(_ reading: Reading) async {
     for card in Activity<NextTrain>.activities where card.attributes.route == reading.route.id {
-      let state = NextTrain.ContentState(reading, after: card.content.state)
+      let state = NextTrain.ContentState(Moment(reading, at: .now), after: card.content.state)
       await card.update(.init(state: state, staleDate: state.goesOld))
     }
   }

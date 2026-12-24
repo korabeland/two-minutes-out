@@ -10,8 +10,6 @@ struct Coming: Hashable, Identifiable {
   /// Minutes left at the time of the read.
   var minutes: Int
   var due: Date
-
-  var isHere: Bool { minutes == 0 }
 }
 
 /// One route as one read gave it.

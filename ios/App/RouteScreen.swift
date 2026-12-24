@@ -39,7 +39,7 @@ struct RouteScreen: View {
           .padding(.bottom, 12)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-          ShowButton(reading: reading).padding(.horizontal, 20).padding(.vertical, 8).background(Color.paper)
+          ShowButton(moment: moment).padding(.horizontal, 20).padding(.vertical, 8).background(Color.paper)
         }
         .navigationTitle(reading.route.name ?? reading.route.to)
         .toolbar { ToolbarItem(placement: .subtitle) { Age(reading: reading, now: timeline.date) } }
@@ -146,17 +146,17 @@ extension Route {
 
 /// Puts the route's next train on the Lock Screen, and takes it off again.
 private struct ShowButton: View {
-  var reading: Reading
+  var moment: Moment
   @State private var shown = LockScreen.route
   @State private var failure: String?
   @Environment(\.openURL) private var openURL
 
   var body: some View {
-    let isShown = shown == reading.route.id
+    let isShown = shown == moment.route.id
     Button {
       Task {
         do {
-          if isShown { await LockScreen.remove() } else { try await LockScreen.show(reading) }
+          if isShown { await LockScreen.remove() } else { try await LockScreen.show(moment) }
         } catch {
           failure = ActivityAuthorizationInfo().areActivitiesEnabled
             ? "iOS could not show the train. Try again in a moment."
@@ -171,9 +171,9 @@ private struct ShowButton: View {
         .frame(maxWidth: .infinity, minHeight: 40)
     }
     .modifier(Prominence(isStrong: !isShown))
-    .disabled(!isShown && reading.coming.isEmpty)
+    .disabled(!isShown && moment.trains.isEmpty)
     // The card can also be swept off the Lock Screen while the app is closed.
-    .onChange(of: reading.repliedAt) { shown = LockScreen.route }
+    .onChange(of: moment.reading.repliedAt) { shown = LockScreen.route }
     .alert("Not on the Lock Screen", isPresented: .constant(failure != nil), presenting: failure) { _ in
       if !ActivityAuthorizationInfo().areActivitiesEnabled {
         Button("Open Settings") {
