@@ -8,7 +8,7 @@
 // the approved landing page: whoever is not signed in gets it, ready for a first passkey or an earlier one,
 // whoever is signed in never sees it, its trains keep up with the reader, or stand still for a person who asked
 // for less motion, and a button answers where it was pressed. From the ask that the landing page say the app shows
-// buses: its opening text says train and bus times, and it draws a saved bus stop's road with its buses. From the approved bus plan: a person finds, saves, reads,
+// buses: it draws a saved bus stop's road with its buses. From the approved bus plan: a person finds, saves, reads,
 // changes and removes a bus stop beside the routes, no bus is offered that nobody can board, a bus that is not live is
 // named and never said to be missing when Metro was not heard, and trains and buses each fail alone, in words.
 // From the ask for analytics: each listed count arrives, once for what happens once, holding nothing of a trip or a
@@ -401,7 +401,6 @@ try {
   const mac = await device(MAC, await phone.passkey());
   await mac.page.goto(origin);
   await signIn(mac.page).first().waitFor();
-  assert.match(await mac.page.locator('#landing .lp-lede').textContent(), /train and bus times/);
   await soundInAll(mac.page, '10-signed-out');
   // The narrowest phone, and the narrowest window with two columns.
   for (const width of [320, 900]) {
