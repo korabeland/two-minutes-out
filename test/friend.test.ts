@@ -122,8 +122,10 @@ describe('what is the owner’s', () => {
     await runInDurableObject(store(), (_, state) => {
       for (const table of OWNER_TABLES) state.storage.sql.exec(`DROP TABLE ${table}`);
     });
+    // The cookie is what would make a look at the sign-ins read their table.
+    const headers = { 'x-friend': secret, cookie: `__Host-session=${TOKEN}` };
     for (const [path, body] of EVERY) {
-      const answer = await friend(secret, path, body);
+      const answer = await send(`friend/${path}`, body ? 'POST' : 'GET', body, headers);
       expect([path, answer.status, answer.cookie]).toEqual([path, 200, null]);
     }
   });
