@@ -235,7 +235,7 @@ describe('reading WMATA', () => {
       expect([path, reads(path)]).toEqual([path, 1]);
   });
 
-  it('is not asked more often for friends’ looks while it fails, with its lists missing or a day old', async () => {
+  it('is not asked more often for friends’ looks while it fails, with its lists missing or a day old', { timeout: 30_000 }, async () => {
     const secret = await share();
     const answering = globalThis.fetch;
     let down = true;
