@@ -11,6 +11,9 @@
 // buses: it draws a saved bus stop's road with its buses. From the approved bus plan: a person finds, saves, reads,
 // changes and removes a bus stop beside the routes, no bus is offered that nobody can board, a bus that is not live is
 // named and never said to be missing when Metro was not heard, and trains and buses each fail alone, in words.
+// From the ask to share the app with a friend: the owner makes one private link, hands it out and ends it; whoever opens
+// it saves trips on their own phone with no sign-in, sees none of the owner's, is asked for the Home Screen first in
+// Safari, and keeps their trips when the link ends. The link's secret is in no address asked for and in no count.
 // From the ask for analytics: each listed count arrives, once for what happens once, holding nothing of a trip or a
 // bus stop; a person who asked not to be tracked is not counted; and the app works while PostHog does not answer.
 // Runs the Worker locally on made-up test responses, in Chrome with a virtual passkey device, and a stand-in
@@ -210,8 +213,8 @@ async function soundInAll(page, name) {
       // The landing page draws its map around the words, one frame after they have moved.
       await page.waitForFunction(() => {
         const words = document.querySelector('.lp-page');
-        const map = words.querySelector('.lp-lines');
-        return !words.offsetWidth || (Number(map.getAttribute('width')) === words.offsetWidth && Number(map.getAttribute('height')) === words.offsetHeight);
+        const map = words?.querySelector('.lp-lines');
+        return !words?.offsetWidth || (Number(map.getAttribute('width')) === words.offsetWidth && Number(map.getAttribute('height')) === words.offsetHeight);
       });
       await sound(page, `${name}-${size ? 'largest-' : ''}${colorScheme}`);
     }
@@ -1010,6 +1013,137 @@ try {
   await route(page, /^Gym/).waitFor({ state: 'detached' });
   await shows(page, /^Work\. D50 to Archives/);
   assert.equal(await page.locator('#empty').isVisible(), false);
+
+  // The owner's private link. The browser's own share sheet and clipboard are the computer's, so what they are given is kept.
+  await page.addInitScript(() => {
+    window.given = [];
+    navigator.share = async ({ url }) => void window.given.push(url);
+    navigator.clipboard.writeText = async (words) => void window.given.push(words);
+  });
+  await pass(60_000);
+  await page.reload();
+  await page.getByRole('link', { name: 'Settings' }).click();
+  const sharing = page.getByRole('region', { name: 'Share with a friend' });
+  const handOut = async () => {
+    for (const way of ['Share link', 'Copy link']) await sharing.getByRole('button', { name: way }).click();
+    await sees(sharing, 'Copied. Paste it in a message to your friend.');
+    const [shared, copied] = await page.evaluate(() => window.given.splice(0));
+    assert.equal(copied, shared);
+    return shared;
+  };
+  await sharing.getByRole('button', { name: 'Make a link' }).click();
+  const link = await handOut();
+  assert.match(link, new RegExp(`^${origin}/friend#[\\w-]{43}$`));
+  await soundInAll(page, '35-link-made');
+  await page.setViewportSize({ width: 320, height: 700 });
+  await soundInAll(page, '35-narrow-link-made');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  assert.equal(await handOut(), link, 'the link can be sent to the next friend too');
+
+  /** A friend's iPhone, in a tab of Safari or opened from the Home Screen, each with a storage of its own. */
+  const friendly = async (standalone) => {
+    const phone = await device(IPHONE);
+    const asked = [];
+    phone.page.on('request', (request) => {
+      const { pathname, search } = new URL(request.url());
+      asked.push(`${pathname}${search}${pathname === '/api/count' ? request.postData() : ''}`);
+    });
+    await phone.page.addInitScript((opened) => {
+      Object.defineProperty(navigator, 'standalone', { value: opened });
+      Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 });
+    }, standalone);
+    await phone.page.clock.install({ time: Date.now() + ahead });
+    await phone.page.goto(link);
+    return { ...phone, asked };
+  };
+  const tab = await friendly(false);
+  const homeFirst = tab.page.getByRole('heading', { name: 'First, put this app on your Home Screen' });
+  await homeFirst.waitFor();
+  assert.equal(await tab.page.getByRole('button', { name: 'Add a route' }).count(), 0, 'asks for the Home Screen before the first save');
+  await soundInAll(tab.page, '36-friend-in-safari');
+  await tab.page.setViewportSize({ width: 320, height: 700 });
+  await soundInAll(tab.page, '36-narrow-friend-in-safari');
+  await tab.page.getByRole('button', { name: 'Use it in Safari anyway' }).click();
+  await tab.page.getByRole('button', { name: 'Add a route' }).waitFor();
+  assert.equal(await homeFirst.isVisible(), false);
+  await tab.context.close();
+
+  const friend = await friendly(true);
+  await sees(friend.page, 'Save your first route');
+  await sees(friend.page, 'This app is not made or endorsed by WMATA.');
+  await soundInAll(friend.page, '37-friend-first-visit');
+  await add(friend.page, 'Prairie Fields', 'Basalt Point', 'Class');
+  await save(friend.page);
+  const CLASS = /^Class\. Red Line to Oak Gate, 14 minutes, then 25 and 46 minutes\. Prairie Fields to Basalt Point, change at Cedar Row for Green\./;
+  const PARK = /^14th Street bus\. D50 to .*, \d+ minutes?, .* 14th Street and Park Road NW, southbound\.$/;
+  await shows(friend.page, CLASS);
+  await friend.page.getByRole('button', { name: 'Add a route or a bus stop' }).click();
+  await friend.page.getByRole('button', { name: /^A bus stop/ }).click();
+  await friend.page.getByRole('combobox', { name: 'Corner, bus or stop number' }).fill('14 park');
+  await friend.page.getByRole('option', { name: /^14th St and Park Rd NW/ }).click();
+  await friend.page.locator('#stop-sheet').getByRole('button', { name: /^Southbound/ }).click();
+  await friend.page.getByRole('button', { name: 'Save stop' }).click();
+  await shows(friend.page, PARK);
+  await route(friend.page, CLASS).click();
+  await friend.page.locator('#live .train').first().waitFor();
+  await soundInAll(friend.page, '38-friend-route');
+  await friend.page.goBack();
+  await friend.page.reload();
+  const theirs = () => friend.page.locator('#route-list a').evaluateAll((links) => links.map((one) => one.textContent.split('.')[0]));
+  await shows(friend.page, CLASS);
+  await shows(friend.page, PARK);
+  assert.deepEqual(await theirs(), ['Class', '14th Street bus'], 'what the friend saved, and none of the owner’s');
+  assert.equal(friend.page.url(), link, 'the Home Screen keeps the address, so the secret stays in it');
+
+  // Ended by the owner, the link gives no more times, and what the friend saved stays.
+  const ending = page.getByRole('alertdialog', { name: 'End this link?' });
+  await sharing.getByRole('button', { name: 'End link' }).click();
+  await soundInAll(page, '39-end-the-link');
+  await ending.getByRole('button', { name: 'End link' }).click();
+  await sharing.getByRole('button', { name: 'Make a link' }).waitFor();
+  await wake(friend);
+  await sees(friend.page, 'This link has ended, so there are no times.');
+  await shows(friend.page, 'Class. Saved route Prairie Fields to Basalt Point. No train times.');
+  await shows(friend.page, '14th Street bus. No bus times. 14th Street and Park Road NW, southbound.');
+  assert.equal(await friend.page.getByRole('button', { name: 'Add a route' }).count(), 0, 'nothing can be added without a link');
+  await soundInAll(friend.page, '40-link-ended');
+  await friend.page.setViewportSize({ width: 320, height: 700 });
+  await soundInAll(friend.page, '40-narrow-link-ended');
+  await friend.page.setViewportSize({ width: 390, height: 844 });
+  const paste = async (words) => {
+    await friend.page.getByLabel('Private link').fill(words);
+    await friend.page.getByRole('button', { name: 'Use this link' }).click();
+  };
+  await paste(link.slice(0, -1));
+  await sees(friend.page, 'That is not the whole link.');
+  await sharing.getByRole('button', { name: 'Make a link' }).click();
+  const second = await handOut();
+  assert.notEqual(second, link);
+  await paste(second);
+  await shows(friend.page, CLASS);
+  // The icon on the Home Screen goes on opening the first link's address.
+  await friend.page.goto('about:blank');
+  await friend.page.goto(link);
+  await shows(friend.page, CLASS);
+  await route(friend.page, CLASS).click();
+  await friend.page.getByRole('button', { name: 'Delete route' }).click();
+  await route(friend.page, /^Class/).waitFor({ state: 'detached' });
+  await friend.page.reload();
+  await shows(friend.page, PARK);
+  assert.deepEqual(await theirs(), ['14th Street bus']);
+
+  await friend.page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  const asked = friend.asked.join('\n');
+  assert.match(asked, /api\/count.*screen_opened/);
+  for (const one of [link, second]) assert.ok(!asked.includes(one.split('#')[1]), 'the secret is in no address and no count');
+  assert.doesNotMatch(asked, /api\/(?!friend\/|count)/, 'a friend’s page asks nothing of the owner’s addresses');
+  assert.doesNotMatch(friend.asked.filter((one) => one.startsWith('/api/count')).join(), /Class|Prairie|Basalt|stop|bus|street|friend/i, 'no count tells what they saved, or that they came by the link');
+  assert.deepEqual(await friend.context.cookies(), [], 'a friend has no sign-in');
+  await page.getByRole('link', { name: 'Back to routes' }).click();
 
   // A sign-in that ended while a stop is open leaves none of it behind.
   await route(page, /^Work/).click();

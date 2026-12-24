@@ -15,8 +15,17 @@ for (const [from, to] of [
 
 // The app may be renamed, so its displayed name is written only in app-name.json.
 const { name } = JSON.parse(readFileSync('app-name.json', 'utf8'));
-for (const file of ['index.html', 'manifest.webmanifest'])
-  writeFileSync(`public/${file}`, readFileSync(`page/${file}`, 'utf8').replaceAll('{{name}}', name));
+const read = (file) => readFileSync(`page/${file}`, 'utf8').replaceAll('{{name}}', name);
+writeFileSync('public/manifest.webmanifest', read('manifest.webmanifest'));
+
+// The owner's page and a friend's page are one page, each without the parts marked as only the other's. A friend's has no
+// manifest: a Home Screen icon opens the address its manifest names, and that would lack the secret of their link.
+const without = (part) =>
+  read('index.html')
+    .replace(new RegExp(` *<!--${part}-->[^]*?<!--/${part}-->\\n`, 'g'), '')
+    .replace(/ *<!--\/?(owner|friend)-->\n/g, '');
+writeFileSync('public/index.html', without('friend'));
+writeFileSync('public/friend.html', without('owner'));
 
 // Counting adds to every first visit, so it is served without comments or spare bytes.
 writeFileSync('public/count.js', transformSync(readFileSync('page/count.js', 'utf8'), { minify: true, format: 'esm' }).code);

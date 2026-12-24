@@ -26,6 +26,18 @@ function row(title, detail, action) {
   return node;
 }
 
+/** The question before something that cannot be taken back. `words` is its button, and `run` what that button does. */
+export function ask(title, outcome, words, run) {
+  $('forget-title').textContent = title;
+  $('forget-outcome').replaceChildren(...outcome.map((one) => element('p', '', one)));
+  $('forget-go').textContent = words;
+  $('forget-go').onclick = () => {
+    $('forget').close();
+    run();
+  };
+  $('forget').showModal();
+}
+
 /** What removing a passkey does, for the question before it. The server ends the same sign-ins. */
 function outcome(passkey, devices) {
   // A sign-in from before passkeys were recorded may be this one's.
@@ -49,14 +61,6 @@ export function accessLists({ signOut, remove }) {
   const question = $('forget');
   let shown = null;
 
-  function ask(passkey, devices) {
-    $('forget-outcome').replaceChildren(...outcome(passkey, devices).map((words) => element('p', '', words)));
-    $('forget-go').onclick = () => {
-      question.close();
-      remove(passkey.id);
-    };
-    question.showModal();
-  }
   $('forget-keep').onclick = () => question.close();
 
   return {
@@ -83,7 +87,7 @@ export function accessLists({ signOut, remove }) {
           return row(name, `L${last}.${own.passkey === id ? ' This device uses it.' : ''}`, {
             words: 'Remove',
             aloud: `Remove passkey: ${name}, l${last}`,
-            run: () => ask(passkey, devices),
+            run: () => ask('Remove this passkey?', outcome(passkey, devices), 'Remove passkey', () => remove(passkey.id)),
           });
         }),
       );

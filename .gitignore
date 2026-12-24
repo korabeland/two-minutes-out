@@ -4,5 +4,6 @@ node_modules/
 .env*
 public/vendor/
 public/index.html
+public/friend.html
 public/manifest.webmanifest
 public/count.js
