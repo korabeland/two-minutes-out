@@ -952,6 +952,9 @@ try {
   assert.match(unheard.rows[0], /^D50 to Archives about [234] min \d+:\d\d$/);
   assert.ok(unheard.rows[0].includes(` about ${unheard.number} min`));
   await soundInAll(page, '32-stop-signal-lost');
+  await page.setViewportSize({ width: 320, height: 700 });
+  await soundInAll(page, '32-narrow-stop-signal-lost');
+  await page.setViewportSize({ width: 390, height: 844 });
   await pass(7 * 60_000);
   await sees(page, /No signal for \d minutes\. Showing the last known times\./);
   await sees(page.locator('#stop-body'), new RegExp(`^Work\\. D50 to L'Enfant Plaza, ${TIME}, the last known time`));

@@ -175,9 +175,11 @@ h2 { margin: calc(26 * var(--px)) 0 calc(4 * var(--px)); font-size: calc(20 * va
 .road-down { margin-top: 16px; }
 .road-down .end { margin-bottom: 18px; padding: 6px var(--gap) 6px 92px; font-size: calc(17 * var(--px)); font-weight: 700; }
 .road-down ul { margin: 0; padding: 0 0 10px; }
-.road-down li { min-height: calc(54 * var(--px)); padding-left: 92px; font-size: calc(18 * var(--px)); font-weight: 650; line-height: 1.15; }
-.road-down .to { flex: 1; min-width: 0; font-size: inherit; font-weight: inherit; position: static; translate: none; white-space: normal; }
+/* Where a word of the destination would not fit beside the times, the times go below it. */
+.road-down li { flex-wrap: wrap; row-gap: 2px; min-height: calc(54 * var(--px)); padding-left: 92px; font-size: calc(18 * var(--px)); font-weight: 650; line-height: 1.15; }
+.road-down .to { flex: 1; min-width: min-content; font-size: inherit; font-weight: inherit; position: static; translate: none; white-space: normal; }
 .road-down strong { font-weight: 750; white-space: nowrap; }
+.road-down small { margin-left: auto; }
 .road-down .old { color: var(--ink-2); }
 .aboard.old { color: var(--ink-2); }
 #stop-body :is(h2, .fine) { margin-inline: var(--gap); }
