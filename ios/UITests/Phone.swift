@@ -51,13 +51,14 @@ class Journey: XCTestCase {
     return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string.replacing("O min", with: "0 min") }
   }
 
-  /// Waits until one of `words` is drawn, as all that stands in its place or, for `inside`, among other words.
+  /// Waits until one of `words` is drawn, as the last on its line or, for `inside`, anywhere on it. The reader often
+  /// takes neighbours for one line, as in “12:01 last known”.
   func see(drawn words: String..., inside: Bool = false, within seconds: TimeInterval = 15, line: UInt = #line) throws {
     let end = Date.now + seconds
     var last: [String] = []
     repeat {
       last = try drawn()
-      if last.contains(where: { text in words.contains { inside ? text.contains($0) : text == $0 } }) { return }
+      if last.contains(where: { text in words.contains { inside ? text.contains($0) : " \(text)".hasSuffix(" \($0)") } }) { return }
       Thread.sleep(forTimeInterval: 1)
     } while Date.now < end
     XCTFail("\(words) was not drawn, but \(last)", line: line)
