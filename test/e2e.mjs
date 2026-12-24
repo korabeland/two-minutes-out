@@ -941,9 +941,12 @@ try {
   await page.goBack();
   await soundInAll(page, '33-last-known');
 
-  // Metro drops a stop from its list, which is read once a day.
+  // Metro drops a stop from its list. The answer that finds the list a day old still comes from it, and the new one is
+  // read meanwhile.
   await rider.context.setOffline(false);
   await pass(26 * 3_600_000, 'gone=9000005');
+  const listed = () => page.evaluate(async () => (await (await fetch('/api/bus/stops')).text()).includes('9000005'));
+  for (let i = 0; (await listed()) && i < 50; i++) await new Promise((r) => setTimeout(r, 100));
   await page.reload();
   await route(page, /^Cloud Avenue bus\. No longer listed\./).click();
   await soundInAll(page, '34-no-longer-listed');
