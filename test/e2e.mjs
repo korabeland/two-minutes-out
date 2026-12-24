@@ -939,6 +939,7 @@ try {
   assert.ok(lastKnown.rows[0].endsWith(` ${lastKnown.number}`));
   await soundInAll(page, '33-stop-last-known');
   await page.goBack();
+  await shows(page, new RegExp(`^Work\\. D50 to L'Enfant Plaza, ${TIME}, the last known time`));
   await soundInAll(page, '33-last-known');
 
   // Metro drops a stop from its list. The answer that finds the list a day old still comes from it, and the new one is
@@ -949,6 +950,7 @@ try {
   for (let i = 0; (await listed()) && i < 50; i++) await new Promise((r) => setTimeout(r, 100));
   await page.reload();
   await route(page, /^Cloud Avenue bus\. No longer listed\./).click();
+  await page.getByRole('button', { name: 'Find another stop' }).waitFor();
   await soundInAll(page, '34-no-longer-listed');
   assert.equal(await page.getByRole('button', { name: 'Change buses' }).count(), 0);
   await page.getByRole('button', { name: 'Find another stop' }).click();
