@@ -10,6 +10,7 @@ import { abortAllDurableObjects, env, runInDurableObject, SELF } from 'cloudflar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { recase, stopName } from '../src/bus-names';
 import { corners } from '../src/buses';
+import { SPACING, WAIT } from '../src/reads';
 import { SESSION_LIFE, type Env } from '../src/store';
 import { busFeed, type Arrival } from './bus-data';
 import stations from './fixtures/stations.json';
@@ -483,6 +484,14 @@ describe('reading WMATA', () => {
 
   it('keeps the fullest page load within the free plan’s 50 outside requests, and reads the rest next time', async () => {
     // 20 routes with their own travel times, 20 stops, nothing kept, and two timetable days: after midnight.
+    // The gap between timetable reads passes at once: in real time the 40 here take most of the test's 5 seconds.
+    const wait = setTimeout;
+    let gaps = 0;
+    vi.stubGlobal('setTimeout', (done: () => void, ms: number) => {
+      if (ms !== SPACING) return wait(done, ms);
+      gaps += ms;
+      return wait(done, 0);
+    });
     at(Date.parse('2026-12-24T00:05:00-05:00'));
     for (let i = 0; i < 20; i++) await save(String(9000100 + i), ['C99']);
     await fillRoutes();
@@ -494,7 +503,10 @@ describe('reading WMATA', () => {
     expect(reads('/Rail.svc/json/jSrcStationToDstStationInfo')).toBe(20);
     expect(reads(SCHEDULE)).toBe(20);
     at(Date.parse('2026-12-24T00:05:20-05:00'));
+    gaps = 0;
     const { stops } = await buses();
+    // At the real gap, this look's reads still have to come in while the page waits for them.
+    expect(gaps).toBeLessThan(WAIT);
     expect(reads(SCHEDULE)).toBe(40);
     expect(stops.every((s: any) => s.timetable)).toBe(true);
   });
