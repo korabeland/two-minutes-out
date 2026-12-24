@@ -46,7 +46,7 @@ The published app reads three Worker secrets, which live only in Cloudflare and 
 - `SETUP_CODE`: a long random code that allows creating one passkey.
 - `POSTHOG_KEY`: the project key of the app's PostHog project. Without it, nothing is counted. The project's region is `POSTHOG_HOST` in `wrangler.jsonc`, and the project discards internet addresses and records no sessions.
 
-Never write either into a file in the repository, a command line, a log or a chat. Keep request logging (`observability`) off.
+Never write any of them into a file in the repository, a command line, a log or a chat. Keep request logging (`observability`) off.
 
 A setup code works once. To add another passkey, set `SETUP_CODE` to a new value, then choose “Use a setup code” at the end of the landing page. It adds one and removes none.
 

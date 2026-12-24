@@ -493,7 +493,11 @@ const reading = new IntersectionObserver(
   },
   { rootMargin: '0px 0px -15% 0px' },
 );
-for (const section of landing.querySelectorAll('section[aria-labelledby]')) reading.observe(section);
+// From the first drawing on: before it, the first section stands higher than it will.
+const watch = () => {
+  if (hasCounted('landing_opened')) for (const section of landing.querySelectorAll('section[aria-labelledby]')) reading.observe(section);
+};
+landing.querySelector('.lp-page').addEventListener('drawn', watch, { once: true });
 
 window.addEventListener('hashchange', () => {
   go();

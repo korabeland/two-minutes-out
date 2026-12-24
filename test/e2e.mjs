@@ -397,6 +397,12 @@ try {
   // A visit of its own, from a link on another site, read to its end.
   await mac.page.goto(origin, { referer: 'http://www.example.com/a-page?with=words' });
   await signIn(mac.page).first().waitFor();
+  const reached = () => visitOf(counted.findLast(({ event, properties }) => event === 'landing_opened' && properties.from_site)?.distinct_id)
+    .filter(([event]) => event === 'section_reached')
+    .map(([, properties]) => properties.section);
+  // Longer than a batch waits: nothing below the first screen is read before anyone scrolls.
+  await new Promise((r) => setTimeout(r, 2500));
+  assert.deepEqual(reached(), [], 'no section is reached before scrolling');
   const height = await mac.page.evaluate(() => document.documentElement.scrollHeight);
   for (let y = 0; y < height; y += 400)
     await mac.page.evaluate(async (top) => {

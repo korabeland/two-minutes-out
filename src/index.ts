@@ -1,4 +1,5 @@
-// The page itself is public static files that hold no data; everything under /api goes to the store.
+// The page itself is public static files that hold no data; under /api, counts go to the counting code and the rest
+// to the store.
 import { count } from './count';
 import type { Env } from './store';
 
