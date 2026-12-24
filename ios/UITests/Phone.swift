@@ -1,0 +1,74 @@
+import Vision
+import XCTest
+
+/// What each journey does with the phone.
+@MainActor
+class Journey: XCTestCase {
+  let app = XCUIApplication()
+  /// The Lock Screen, the Home Screen and the space beside the camera.
+  let phone = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+
+  override func setUp() async throws {
+    continueAfterFailure = false
+    XCUIDevice.shared.appearance = .light
+  }
+
+  /// Opens the app. The seconds from now say when a train leaves and, if ever, when the server stops answering.
+  func open(firstTrainAt: Int, downFrom: Int? = nil, _ more: [String] = []) {
+    app.launchArguments = ["-firstTrainAt", "\(firstTrainAt)", "-downFrom", downFrom.map(String.init) ?? "never"] + more
+    app.launch()
+  }
+
+  var work: XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Work.'")).firstMatch }
+
+  /// Opens the route, and takes away the card that the journey before this one left.
+  func openWork() {
+    XCTAssert(work.waitForExistence(timeout: 15))
+    work.tap()
+    let remove = app.buttons["Remove from Lock Screen"]
+    if remove.waitForExistence(timeout: 2) { remove.tap() }
+    XCTAssert(app.buttons["Show on Lock Screen"].waitForExistence(timeout: 15))
+  }
+
+  func see(_ words: String, in place: XCUIApplication, within seconds: TimeInterval = 15, line: UInt = #line) {
+    let text = place.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+    XCTAssert(text.waitForExistence(timeout: seconds), "“\(words)” did not come", line: line)
+  }
+
+  /// The words that stand on the screen, read from a picture of it. What iOS tells a test about a card or the space
+  /// beside the camera can be newer than what it has drawn there.
+  func drawn() throws -> [String] {
+    let request = VNRecognizeTextRequest()
+    request.usesLanguageCorrection = false
+    try VNImageRequestHandler(cgImage: XCUIScreen.main.screenshot().image.cgImage!).perform([request])
+    return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string.replacing("O min", with: "0 min") }
+  }
+
+  /// Waits until one of `words` is drawn, as all that stands in its place or, for `inside`, among other words.
+  func see(drawn words: String..., inside: Bool = false, within seconds: TimeInterval = 15, line: UInt = #line) throws {
+    let end = Date.now + seconds
+    var last: [String] = []
+    repeat {
+      last = try drawn()
+      if last.contains(where: { text in words.contains { inside ? text.contains($0) : text == $0 } }) { return }
+      Thread.sleep(forTimeInterval: 1)
+    } while Date.now < end
+    XCTFail("\(words) was not drawn, but \(last)", line: line)
+  }
+
+  /// Turns the screen off, or on again. XCTest has no public name for that button.
+  func pressLockButton() {
+    XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton"))
+    sleep(2)
+  }
+
+  /// Kept with the result, to look at.
+  func picture(_ name: String) {
+    // Words are there for a test a moment before they are drawn.
+    sleep(1)
+    let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+    picture.name = name
+    picture.lifetime = .keepAlways
+    add(picture)
+  }
+}
