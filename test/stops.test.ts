@@ -13,6 +13,8 @@ const corners = index([
   ['14th St and Park Rd NW', [['9000001', ['D50', 'D5X']], ['9000002', ['D50']]]],
   ['Cloud Ave and Rain St NW', [['9000005', ['D70', 'D74']]]],
   ['Rainbow Ln and Meadow Ln', [['9000011', ['M20']]]],
+  ['22 St NW', [['9000012', ['D80']]]],
+  ['N Thunder Ave', [['9000013', ['M20']]]],
 ]);
 
 it.each([
@@ -24,6 +26,19 @@ it.each([
   ['a word not typed to its end', 'mead', 'Rainbow Ln and Meadow Ln'],
 ])('finds a corner by %s', (_, typed, name) => {
   expect(find(corners, typed)[0]?.name).toBe(name);
+});
+
+// A fault once seen: "No stop matches" in the middle of a word that found the corner once it was typed.
+it.each([
+  ['14th street and park road', '14th St and Park Rd NW'],
+  ['22nd street', '22 St NW'],
+  ['cloud avenue northwest at rain', 'Cloud Ave and Rain St NW'],
+  ['bus stop at north thunder', 'N Thunder Ave'],
+  ['stop 9000011', 'Rainbow Ln and Meadow Ln'],
+])('finds a corner at every letter on the way to "%s"', (typed, name) => {
+  const names = [...typed].map((_, i) => find(corners, typed.slice(0, i + 1))?.map((corner: { name: string }) => corner.name) ?? 'nothing typed yet');
+  expect(names.filter((found) => !found.length)).toEqual([]);
+  expect(names.at(-1)[0]).toBe(name);
 });
 
 it('lists a corner with the very word typed before one that only begins with it', () => {

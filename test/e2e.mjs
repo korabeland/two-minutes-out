@@ -902,7 +902,8 @@ try {
   // The trains stop alone.
   await pass(60_000);
   await shows(page, /^Work\. D50 to Archives, [34] minutes/);
-  await pass(60_000, 'down=StationPrediction,rail-gtfsrt');
+  const trainsDown = 'down=StationPrediction,rail-gtfsrt';
+  await pass(60_000, trainsDown);
   await sees(page, /Metro’s train times are not answering\. Last updated \d+:\d\d [AP]M\./);
   await shows(page, /^Gym\. Red Line to Oak Gate, about 1[1-4] minutes/);
   await shows(page, /^Work\. D50 to Archives, [34] minutes/);
@@ -911,6 +912,11 @@ try {
   await route(page, /^Work/).click();
   await sees(page, 'Stop 9000001, southbound.');
   assert.equal((await page.locator('#message').textContent()).trim(), '', 'an open stop says nothing of the trains');
+  // A fault once seen: with only the trains failing, its times grew minutes old and still looked live.
+  for (let failed = 2; failed <= 5; failed++) {
+    await pass(26_000, trainsDown);
+    await sees(page.locator('#stop-body'), /^Updated (1?\d|2[0-4]) seconds? ago$/);
+  }
   await page.goBack();
 
   // No signal: about, then after 5 minutes the last known times. The open stop agrees with itself.

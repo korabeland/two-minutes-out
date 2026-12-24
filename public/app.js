@@ -367,6 +367,13 @@ function takeBuses({ stops: all, ageSeconds, unread }) {
   follow();
 }
 
+/** Whether a read failed since the last good one. Apart from `failures`, which stays at 0 while only the trains fail. */
+let failing = false;
+function countFailure(reason) {
+  if (!failing) tally('times_failed', reason);
+  failing = true;
+}
+
 async function refresh() {
   clearTimeout(timer);
   if (!signedIn || document.visibilityState !== 'visible') return;
@@ -404,14 +411,18 @@ async function refresh() {
     told = null;
     send();
     failures = 0;
+    failing = false;
     if (answer.buses) takeBuses(answer.buses);
     if (stations && !routes.length && !stops.length) throw stations;
   } catch (error) {
     if (!stands()) return;
-    if (!failures++) tally('times_failed', error.message);
+    countFailure(error.message);
     trouble = error.message;
-    if (error.data?.buses) takeBuses(error.data.buses);
+    const brought = error.data?.buses;
+    if (brought) takeBuses(brought);
     else if (buses && trouble !== 'offline') bus.unread = 'unanswered';
+    // Bus times that were read show as live, so they must not grow old while only the trains fail.
+    failures = brought?.stops.length && !brought.unread ? 0 : failures + 1;
   }
   paint();
   if (document.visibilityState === 'visible') {
@@ -452,7 +463,7 @@ async function start() {
       paint();
     }
     say(error.message);
-    if (!failures && landing.hidden) tally('times_failed', error.message);
+    if (landing.hidden) countFailure(error.message);
     timer = setTimeout(start, delayAfter(++failures));
   }
 }
