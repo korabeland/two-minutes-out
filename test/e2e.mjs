@@ -10,8 +10,8 @@
 // for less motion, and a button answers where it was pressed. From the approved bus plan: a person finds, saves, reads,
 // changes and removes a bus stop beside the routes, no bus is offered that nobody can board, a bus that is not live is
 // named and never said to be missing when Metro was not heard, and trains and buses each fail alone, in words.
-// From the ask for analytics: each listed count arrives, once for what happens once, holding nothing of a trip; a
-// person who asked not to be tracked is not counted; and the app works while PostHog does not answer.
+// From the ask for analytics: each listed count arrives, once for what happens once, holding nothing of a trip or a
+// bus stop; a person who asked not to be tracked is not counted; and the app works while PostHog does not answer.
 // Runs the Worker locally on made-up test responses, in Chrome with a virtual passkey device, and a stand-in
 // for PostHog that takes each request and never answers it.
 // Set E2E_SHOTS to a folder to keep screenshots.
@@ -772,6 +772,11 @@ try {
   const metro = (what = '') => fetch(`${origin}/made-up?${what}`);
   const rider = await device(IPHONE);
   const { page } = rider;
+  /** The name and value of each count this page sends. */
+  const sent = [];
+  page.on('request', (request) => {
+    if (request.url().endsWith('/api/count')) sent.push(...JSON.parse(request.postData()).n.map(([name, value]) => `${name} ${value}`));
+  });
   await page.clock.install();
   let ahead = 0;
   /** Lets time go by, for the page and for the Worker, with Metro as `what` has it from then on. */
@@ -915,6 +920,8 @@ try {
   await pass(60_000);
   await shows(page, /^Work\. D50 to Archives, [34] minutes/);
   const trainsDown = 'down=StationPrediction,rail-gtfsrt';
+  const failures = () => sent.filter((one) => one.startsWith('times_failed'));
+  const earlier = failures().length;
   await pass(60_000, trainsDown);
   await sees(page, /Metro’s train times are not answering\. Last updated \d+:\d\d [AP]M\./);
   await shows(page, /^Gym\. Red Line to Oak Gate, about 1[1-4] minutes/);
@@ -929,6 +936,8 @@ try {
     await pass(26_000, trainsDown);
     await sees(page.locator('#stop-body'), /^Updated (1?\d|2[0-4]) seconds? ago$/);
   }
+  await until(() => failures().length > earlier, 'the failure is counted');
+  assert.deepEqual(failures().slice(earlier), ['times_failed unavailable'], 'failed reads in a row are one spell, though the buses still answer');
   await page.goBack();
 
   // No signal: about, then after 5 minutes the last known times. The open stop agrees with itself.
@@ -1000,6 +1009,7 @@ try {
   await wake(rider);
   await signIn(page).first().waitFor();
   assert.equal(await page.locator('#route-list li, #stop-body > *').count(), 0, 'no saved stop is left on the page');
+  assert.doesNotMatch(sent.join(), /stop|bus|\bwork\b|cloud|street|lane|road|\d/i, 'no count tells that a bus stop was saved or opened, or which');
 
   assert.ok(bodies.length > 10);
   assert.ok(bodies.every((body) => !body.includes(KEY)), 'no response carries the Metro key');

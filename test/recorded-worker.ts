@@ -26,9 +26,9 @@ globalThis.fetch = ((url: RequestInfo, init?: RequestInit) =>
 
 export { Store } from '../src/index';
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const { pathname, searchParams } = new URL(request.url);
-    if (pathname !== '/made-up') return worker.fetch(request, env);
+    if (pathname !== '/made-up') return worker.fetch(request, env, ctx);
     down = searchParams.get('down')?.split(',') ?? [];
     gone = searchParams.get('gone');
     ahead = Number(searchParams.get('ahead'));
