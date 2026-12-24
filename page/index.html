@@ -7,12 +7,19 @@
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e1116" media="(prefers-color-scheme: dark)">
   <title>{{name}}</title>
+  <!--owner-->
   <link rel="manifest" href="/manifest.webmanifest">
+  <!--/owner-->
+  <!--friend-->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <!--/friend-->
   <link rel="apple-touch-icon" href="/icon-180.png">
   <link rel="stylesheet" href="/vendor/basecoat.css">
   <link rel="stylesheet" href="/line.css">
   <link rel="stylesheet" href="/style.css">
+  <!--owner-->
   <link rel="stylesheet" href="/landing.css">
+  <!--/owner-->
 </head>
 <body>
   <i id="ruler" aria-hidden="true"></i>
@@ -26,9 +33,13 @@
     <symbol id="i-signal" viewBox="0 0 20 20"><path d="M2.5 8a11 11 0 0 1 15 0M5.3 11.2a7 7 0 0 1 9.4 0M10 15v.01"/><path class="gap" d="M3 3l14 14"/><path d="M3 3l14 14"/></symbol>
     <symbol id="i-search" viewBox="0 0 22 22"><path d="M9.5 3a6.5 6.5 0 1 0 .01 0M14.2 14.2L19 19"/></symbol>
     <symbol id="i-way" viewBox="0 0 40 40"><path d="M20 2a18 18 0 1 0 .01 0M20 30V11M12.5 18l7.5-7.5 7.5 7.5"/></symbol>
+    <!--friend-->
+    <symbol id="i-share" viewBox="0 0 22 22"><path d="M11 14V2.5M7 6.5l4-4 4 4M7 9.5H4.5V19h13V9.5H15"/></symbol>
+    <!--/friend-->
     <symbol id="i-stop" viewBox="0 0 40 40"><path d="M2 20h7M31 20h7M9 12a3 3 0 0 1 3-3h16a3 3 0 0 1 3 3v16a3 3 0 0 1-3 3H12a3 3 0 0 1-3-3z"/></symbol>
   </svg>
 
+  <!--owner-->
   <div id="landing" class="lp" hidden>
     <div class="lp-page">
       <svg class="lp-lines"></svg>
@@ -134,15 +145,24 @@
       </footer>
     </div>
   </div>
+  <!--/owner-->
 
   <main id="inside">
     <p id="message" class="note plain aloud"><svg><use href="#i-signal"/></svg><span><span id="cause" role="status"></span><span id="since"></span></span></p>
+    <!--friend-->
+    <form id="relink" novalidate hidden>
+      <input type="text" class="field" id="new-link" aria-label="Private link" placeholder="Paste the link" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <button class="btn go">Use this link</button>
+    </form>
+    <!--/friend-->
 
+    <!--owner-->
     <section id="closed" class="screen" hidden>
       <header><h1>{{name}}</h1></header>
       <svg id="closed-line"></svg>
       <p class="fine">Data from WMATA, subject to change without notice. This app is not made or endorsed by WMATA.</p>
     </section>
+    <!--/owner-->
 
     <div id="app" hidden>
       <section id="routes" class="screen">
@@ -159,6 +179,26 @@
           <p>Pick where you get on and where you get off, and the line draws itself. Or save a bus stop.</p>
           <button class="btn go" id="add-first" type="button" hidden>Add a route or a bus stop</button>
         </div>
+        <!--friend-->
+        <div id="to-home" hidden>
+          <h2>First, put this app on your Home Screen</h2>
+          <p>It shows live Metro train and bus times for the trips you make. Open it from your Home Screen, then save them there.</p>
+          <ol class="next">
+            <li><strong>1</strong><span>Tap <b>•••</b>, then <svg aria-hidden="true"><use href="#i-share"/></svg> <b>Share</b>. On some iPhones, Share is already in the bar.</span></li>
+            <li><strong>2</strong><span>Choose <b>Add to Home Screen</b>. You may need to tap <b>View More</b> first.</span></li>
+            <li><strong>3</strong><span>Tap <b>Add</b>, then open {{name}} from your Home Screen.</span></li>
+          </ol>
+          <p>Safari clears what you save here once you have not opened it for 7 days.</p>
+          <button class="btn go line" id="stay" type="button">Use it in Safari anyway</button>
+        </div>
+        <div id="about" hidden>
+          <h2>About this app</h2>
+          <p>One person runs this app. For help, ask whoever sent you the link.</p>
+          <p>Your routes and stops stay on this phone. They are sent along to find their times, and the app’s server keeps none of them.</p>
+          <p>The app counts visits, taps and errors, never your name, stations or trips.</p>
+          <p>Data from WMATA, subject to change without notice. This app is not made or endorsed by WMATA.</p>
+        </div>
+        <!--/friend-->
       </section>
 
       <section id="live" class="screen" hidden>
@@ -190,8 +230,25 @@
           <h1 tabindex="-1">Settings</h1>
         </header>
         <h2>{{name}}</h2>
+        <!--friend-->
+        <div id="settings-about"></div>
+        <!--/friend-->
+        <!--owner-->
         <p>Data from WMATA, subject to change without notice. This app is not made or endorsed by WMATA.</p>
         <div id="access" hidden>
+          <section id="share" aria-labelledby="share-title">
+            <h2 id="share-title" tabindex="-1">Share with a friend</h2>
+            <p id="share-none">Make one private link and send it to your friends. They save their own trips on their own phones, and see nothing of yours.</p>
+            <p id="share-open" hidden>Your link is open. Anyone who has it can use the app, and sees nothing of yours.</p>
+            <p id="share-away" hidden>To send it again, use the device that made it, or the message you sent.</p>
+            <p id="share-told" role="status"></p>
+            <div class="both">
+              <button class="btn go line" id="share-make" type="button">Make a link</button>
+              <button class="btn go line" id="share-send" type="button" hidden>Share link</button>
+              <button class="btn go line" id="share-copy" type="button" hidden>Copy link</button>
+              <button class="btn go line" id="share-end" type="button" hidden>End link</button>
+            </div>
+          </section>
           <section id="devices" aria-labelledby="devices-title">
             <h2 id="devices-title" tabindex="-1">Devices</h2>
             <p id="again">A device you sign out can sign in again with Face ID.</p>
@@ -205,6 +262,7 @@
           </section>
         </div>
         <button class="btn go line" id="logout" type="button">Sign out this device</button>
+        <!--/owner-->
       </section>
     </div>
   </main>
@@ -293,16 +351,21 @@
     </form>
   </dialog>
 
+  <!--owner-->
   <dialog id="forget" role="alertdialog" aria-labelledby="forget-title" aria-describedby="forget-outcome">
-    <h2 id="forget-title" tabindex="-1" autofocus>Remove this passkey?</h2>
+    <h2 id="forget-title" tabindex="-1" autofocus></h2>
     <div id="forget-outcome"></div>
-    <button class="btn go" id="forget-go" type="button">Remove passkey</button>
+    <button class="btn go" id="forget-go" type="button"></button>
     <button class="btn go line" id="forget-keep" type="button">Keep it</button>
   </dialog>
 
   <script src="/vendor/simplewebauthn.js"></script>
+  <!--/owner-->
   <script src="/vendor/basecoat.js"></script>
   <script src="/vendor/combobox.js"></script>
+  <!--owner-->
+  <script type="module" src="/landing.js"></script>
+  <!--/owner-->
   <script type="module" src="/app.js"></script>
 </body>
 </html>

@@ -151,10 +151,10 @@ export class Wmata {
     }));
   }
 
-  async nextTrains(codes: string[]): Promise<Prediction[]> {
-    if (codes.length === 0) return [];
+  /** The next trains at every station. */
+  async nextTrains(): Promise<Prediction[]> {
     const body = await this.json<{ Trains: Record<string, string | null>[] }>(
-      `StationPrediction.svc/json/GetPrediction/${codes.join(',')}`,
+      'StationPrediction.svc/json/GetPrediction/All',
     );
     return body.Trains.map((t) => ({
       station: t.LocationCode!,

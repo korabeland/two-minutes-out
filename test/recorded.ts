@@ -20,11 +20,7 @@ export async function madeUpWmata(url: string, init: RequestInit = {}): Promise<
     return Response.json(known ? travel : { StationToStationInfos: [] });
   }
   if (pathname === '/gtfs/rail-gtfsrt-tripupdates.pb') return new Response(tripFeed(madeUpTrips(), Date.now()));
-  const next = /^\/StationPrediction\.svc\/json\/GetPrediction\/(.+)$/.exec(pathname);
-  if (next) {
-    const codes = next[1]!.split(',');
-    return Response.json({ Trains: predictions.Trains.filter((t) => codes.includes(t.LocationCode)) });
-  }
+  if (pathname === '/StationPrediction.svc/json/GetPrediction/All') return Response.json(predictions);
   if (pathname === '/Bus.svc/json/jStops') return Response.json(busStops);
   if (pathname === '/Bus.svc/json/jStopSchedule')
     return Response.json(busSchedule(searchParams.get('StopID')!, searchParams.get('Date')!));

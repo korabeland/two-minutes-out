@@ -2,16 +2,18 @@ import { addSheet } from './add.js';
 import { kindSheet, stopSheet } from './add-stop.js';
 import { countApp, countLanding, send, tally } from './count.js';
 import { accessLists } from './devices.js';
-import './landing.js';
+import { friend } from './friend.js';
 import { across, draw } from './line.js';
 import { age, delayAfter } from './refresh.js';
 import { fillArt, routeBlock, routeScreen } from './screens.js';
+import { linkForFriends } from './share.js';
 import { stopBlock, stopScreen } from './stop-screens.js';
 import { stopView, unanswered } from './stops.js';
 import { clock, coming, LAST_KNOWN_AFTER, lead, untimed } from './trains.js';
 import { count, notices } from './words.js';
 
-const { sendSignal, startAuthentication, startRegistration } = window.SimpleWebAuthnBrowser;
+// A friend's page has no sign-in, and none of its parts.
+const { sendSignal, startAuthentication, startRegistration } = window.SimpleWebAuthnBrowser ?? {};
 const $ = (id) => document.getElementById(id);
 const MESSAGES = {
   offline: 'No signal. Connect to the internet and this page will try again.',
@@ -34,6 +36,10 @@ const MESSAGES = {
   too_many_stops: 'Remove a bus stop before saving another.',
   cancelled: 'Sign-in was cancelled.',
   signed_out: 'This device was signed out.',
+  no_link: 'This page needs the private link a friend sent you. Open that link, or paste it here.',
+  link_ended: 'This link has ended, so there are no times. What you saved is still on this phone. Ask whoever sent you the link for a new one, then paste it here.',
+  bad_link: 'That is not the whole link. Copy all of it, then paste it here.',
+  not_kept: 'This browser did not let the page save that. Allow it to keep website data, then try again.',
 };
 /** What stopped the reads, in front of when the last one was. */
 const CAUSES = {
@@ -64,13 +70,14 @@ let stops = [];
  */
 let bus = { readAt: null, unread: null, known: false, asked: 0 };
 let stationsLoaded = false;
+/** Whether the app is open: to the person signed in, or on a friend's page. */
 let signedIn = false;
 // Outlasts each sign-in check: leaving the app to copy the code must not take the form away.
 let wantsCode = false;
 
 const landing = $('landing');
 /** Where the landing page answers: beside the button last pressed. */
-let answers = landing.querySelector('.lp-note');
+let answers = landing?.querySelector('.lp-note');
 
 /** The outcome of something the person did, until the next read or try. */
 let told = null;
@@ -86,7 +93,7 @@ const onlyBuses = () => screen?.name === 'stop' || (!routes.length && stops.leng
  * with the bus times, so for buses alone that leaves a phone with no signal.
  */
 const shownTimes = () =>
-  onlyBuses() ? { at: bus.readAt, stopped: trouble === 'offline' || !bus.known ? trouble : null } : { at: readAt, stopped: trouble };
+  onlyBuses() ? { at: bus.readAt, stopped: trouble === 'offline' || friend?.shut || !bus.known ? trouble : null } : { at: readAt, stopped: trouble };
 
 /** The one notice at the top: what the person's last step led to, else why the times are old. */
 function tell() {
@@ -109,6 +116,7 @@ function tell() {
   $('since').textContent = since;
   $('message').classList.toggle('aloud', !cause && !since);
   $('message').classList.toggle('signal', !told && stopped === 'offline');
+  if (!landing) return;
   // The part last used may be hidden by now.
   const [top, ...rest] = landing.querySelectorAll('.lp-note');
   const place = answers.closest('[hidden]') ? top : answers;
@@ -118,15 +126,15 @@ function tell() {
   }
 }
 
-async function api(path, method = 'GET', body) {
+async function request(path, method = 'GET', body, { read = method === 'GET', headers, ...how } = {}) {
   // The page repeats its reads by itself, but never what the person asked for, which may be done although no answer came.
-  const read = method === 'GET';
   let response;
   try {
     response = await fetch(`/api/${path}`, {
       method,
       body: body && JSON.stringify(body),
-      headers: body && { 'content-type': 'application/json' },
+      headers: { ...headers, ...(body && { 'content-type': 'application/json' }) },
+      ...how,
       signal: AbortSignal.timeout(15_000),
     });
   } catch {
@@ -138,9 +146,11 @@ async function api(path, method = 'GET', body) {
   return data;
 }
 
-/** Shows one of three: the landing page, the app, or why neither could be opened. */
+const api = friend ? friend.through(request) : request;
+
+/** Shows one of three: the landing page, the app, or why neither could be opened. A friend's page has only the app. */
 function reveal(shown) {
-  for (const id of ['landing', 'closed', 'app']) $(id).hidden = id !== shown;
+  for (const id of ['landing', 'closed', 'app']) if ($(id)) $(id).hidden = id !== shown;
   $('inside').hidden = shown === 'landing';
 }
 
@@ -169,6 +179,7 @@ function leave(shown) {
 function showSignIn(hasPasskey) {
   const already = !landing.hidden;
   leave('landing');
+  share.forget();
   countLanding(landing);
   for (const button of landing.querySelectorAll('.login')) button.hidden = !hasPasskey;
   $('to-code').hidden = hasPasskey;
@@ -190,11 +201,12 @@ let routesKnown = false;
 
 /** The address names the screen, so the phone's own back gesture works. */
 function address() {
-  const [, id, back] = /^#route-(\d+)(-back)?$/.exec(location.hash) ?? [];
+  const hash = friend ? friend.place() : location.hash;
+  const [, id, back] = /^#route-(\d+)(-back)?$/.exec(hash) ?? [];
   if (id) return { name: 'live', id: Number(id), turned: Boolean(back) };
-  const [, stop] = /^#stop-(\d+)$/.exec(location.hash) ?? [];
+  const [, stop] = /^#stop-(\d+)$/.exec(hash) ?? [];
   if (stop) return { name: 'stop', id: stop };
-  return { name: location.hash === '#settings' ? 'settings' : 'routes' };
+  return { name: hash === '#settings' ? 'settings' : 'routes' };
 }
 
 const large = () => parseFloat(getComputedStyle(document.documentElement).fontSize) / 17 > 1.2;
@@ -226,7 +238,7 @@ const unread = ({ id, name, fromName, toName }) => ({ id, name, from: fromName, 
 
 /** A saved bus stop as the screens need it at this moment. */
 const busView = (stop, shown) =>
-  stopView(stop, { readAt: bus.readAt, unread: bus.unread, offline: trouble === 'offline', now: Date.now(), shown });
+  stopView(stop, { readAt: bus.readAt, unread: bus.unread, offline: trouble === 'offline' || Boolean(friend?.shut), now: Date.now(), shown });
 
 /** What is saved, in the order it was. A stop stands after the last route that was there before it. */
 const saved = () =>
@@ -259,8 +271,14 @@ function paintRoutes() {
     block.live = now.live;
     block.show(now, width);
   }
-  $('empty').hidden = all.length > 0 || !routesKnown || !bus.known;
-  $('add-open').hidden = !all.length || !stationsLoaded;
+  const nothing = !all.length && routesKnown && bus.known && !friend?.shut;
+  const home = nothing && Boolean(friend?.wantsHome);
+  $('empty').hidden = !nothing || home;
+  if (friend) {
+    $('to-home').hidden = !home;
+    $('about').hidden = all.length > 0 || !routesKnown;
+  }
+  $('add-open').hidden = !all.length || !stationsLoaded || Boolean(friend?.shut);
   $('add-first').hidden = !stationsLoaded;
   if (!$('empty').hidden) fillArt($('empty').querySelector('.art'), width || $('empty').clientWidth);
 }
@@ -301,11 +319,12 @@ function paintStop() {
 
 const EXAMPLE = { legs: [{ lines: ['RD'], stops: Array(7).fill('') }], trains: [{ id: 'example', minutes: 5 }] };
 function paint() {
-  if (!$('closed').hidden) draw($('closed-line'), across(EXAMPLE, $('closed').clientWidth));
+  if (!friend && !$('closed').hidden) draw($('closed-line'), across(EXAMPLE, $('closed').clientWidth));
   if (!signedIn || !screen) return;
   if (screen.name === 'routes') paintRoutes();
   if (screen.name === 'live') paintLive();
   if (screen.name === 'stop') paintStop();
+  if (friend) $('relink').hidden = !friend.shut;
   tell();
   showAge();
 }
@@ -329,6 +348,7 @@ function go(moved = true) {
   for (const section of $('app').querySelectorAll('.screen')) section.hidden = section.id !== next.name;
   const section = $(next.name);
   section.querySelector('header').after($('message'));
+  if (friend) $('message').after($('relink'));
   say();
   paint();
   if (!moved) return;
@@ -374,6 +394,17 @@ function countFailure(reason) {
   failing = true;
 }
 
+/** With the friend's link ended, what they saved stays without its times, and nothing more is read until a new link comes. */
+function endTimes() {
+  trouble = friend.shut;
+  told = null;
+  readAt = null;
+  board = new Map();
+  live = null;
+  bus = { ...bus, readAt: null, unread: null };
+  stops = stops.map(({ stop, buses, name, after, corner, direction }) => unanswered({ stop, buses, name, after, corner, direction }));
+}
+
 async function refresh() {
   clearTimeout(timer);
   if (!signedIn || document.visibilityState !== 'visible') return;
@@ -384,13 +415,16 @@ async function refresh() {
     const saved = await api('routes');
     if (!stands()) return;
     routes = saved.routes;
+    // The owner's come with the times; a friend's are on the phone, also when no times can be had.
+    if (friend) keepStops(saved.stops);
     const first = !routesKnown;
     routesKnown = true;
     if (first || (screen.name === 'live' && !routes.some(({ id }) => id === screen.id))) go(false);
     // Before anything of Metro's, which may not answer while a lost phone has to be signed out.
-    if (screen.name === 'settings') {
-      const lists = await api('auth/devices');
+    if (screen.name === 'settings' && !friend) {
+      const [lists, link] = await Promise.all([api('auth/devices'), api('share')]);
       if (!stands()) return;
+      share.show(link);
       access.show(lists);
     }
     // Only adding needs the stations, so without them the times still show.
@@ -416,6 +450,10 @@ async function refresh() {
     if (stations && !routes.length && !stops.length) throw stations;
   } catch (error) {
     if (!stands()) return;
+    if (friend?.shut) {
+      endTimes();
+      return paint();
+    }
     countFailure(error.message);
     trouble = error.message;
     const brought = error.data?.buses;
@@ -442,6 +480,13 @@ async function attempt(work) {
 
 async function start() {
   clearTimeout(timer);
+  if (friend) {
+    signedIn = true;
+    countApp();
+    reveal('app');
+    go(false);
+    return refresh();
+  }
   // A hidden page asks nothing; being shown starts this again.
   if (document.visibilityState !== 'visible') return;
   try {
@@ -512,23 +557,31 @@ const stopFinder = stopSheet({
 });
 const kinds = kindSheet({ route: () => sheet.open(), stop: () => stopFinder.open() });
 
-/** Asks the server to end a sign-in or a passkey, and shows what is left. */
-async function end(what) {
+/** Asks the server to change what Settings lists, and shows what it is now. */
+async function change(show, path, method, body) {
   await attempt(async () => {
-    access.show(await api(`auth/${what}`, 'DELETE'));
+    await show(await api(path, method, body));
     // An answer asked for earlier may still list what is gone; this read replaces it.
     refresh();
   });
   if (told) $('message').scrollIntoView({ block: 'nearest' });
 }
-const access = accessLists({
-  signOut: (id) => end(`devices/${id}`),
-  remove: async (id) => {
-    await end(`passkeys/${id}`);
-    // Lets the phone's own list of passkeys drop it. Only a hint: some browsers lack it, and some never answer.
-    if (!told) sendSignal({ signalName: 'unknownCredential', rpID: location.hostname, credentialID: id }).catch(() => {});
-  },
-});
+const access =
+  !friend &&
+  accessLists({
+    signOut: (id) => change(access.show, `auth/devices/${id}`, 'DELETE'),
+    remove: async (id) => {
+      await change(access.show, `auth/passkeys/${id}`, 'DELETE');
+      // Lets the phone's own list of passkeys drop it. Only a hint: some browsers lack it, and some never answer.
+      if (!told) sendSignal({ signalName: 'unknownCredential', rpID: location.hostname, credentialID: id }).catch(() => {});
+    },
+  });
+const share =
+  !friend &&
+  linkForFriends({
+    make: () => change(share.show, 'share', 'POST', {}),
+    end: () => change(share.show, 'share', 'DELETE'),
+  });
 
 $('add-open').onclick = $('add-first').onclick = () => {
   tally('screen_opened', 'add');
@@ -560,69 +613,91 @@ $('delete').onclick = () =>
     await refresh();
   });
 
-/** Tries to sign in, and answers beside the button that was pressed. */
-function attemptAt(button, work) {
-  answers = button.closest('.lp-hero, .lp-stop').querySelector('.lp-note');
-  return attempt(work);
-}
+if (friend) {
+  // The welcome's words stay readable once something is saved.
+  $('settings-about').append(...[...$('about').querySelectorAll('p')].map((words) => words.cloneNode(true)));
+  $('stay').onclick = () => {
+    friend.stay();
+    paint();
+    $('add-first').focus();
+  };
+  $('relink').onsubmit = (event) => {
+    event.preventDefault();
+    attempt(async () => {
+      friend.paste($('new-link').value);
+      $('new-link').value = '';
+      trouble = null;
+      go(false);
+      await refresh();
+    });
+  };
+} else {
+  /** Tries to sign in, and answers beside the button that was pressed. */
+  function attemptAt(button, work) {
+    answers = button.closest('.lp-hero, .lp-stop').querySelector('.lp-note');
+    return attempt(work);
+  }
 
-for (const button of landing.querySelectorAll('.login'))
-  button.onclick = () =>
-    attemptAt(button, async () => {
-      tally('sign_in_pressed', button.closest('.lp-hero') ? 'top' : 'bottom');
-      try {
-        const optionsJSON = await api('auth/login/options', 'POST', {});
-        const response = await startAuthentication({ optionsJSON });
-        await api('auth/login/verify', 'POST', { response });
-      } catch (error) {
-        tally('sign_in_ended', error.name === 'NotAllowedError' ? 'cancelled' : error.message === 'unanswered' ? 'no_answer' : 'refused');
-        throw error;
+  for (const button of landing.querySelectorAll('.login'))
+    button.onclick = () =>
+      attemptAt(button, async () => {
+        tally('sign_in_pressed', button.closest('.lp-hero') ? 'top' : 'bottom');
+        try {
+          const optionsJSON = await api('auth/login/options', 'POST', {});
+          const response = await startAuthentication({ optionsJSON });
+          await api('auth/login/verify', 'POST', { response });
+        } catch (error) {
+          tally('sign_in_ended', error.name === 'NotAllowedError' ? 'cancelled' : error.message === 'unanswered' ? 'no_answer' : 'refused');
+          throw error;
+        }
+        tally('sign_in_ended', 'worked');
+        await start();
+      });
+
+  function askForCode() {
+    $('code').focus({ preventScroll: true });
+    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    $('setup').scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' });
+  }
+  $('to-code').onclick = askForCode;
+  $('use-code').onclick = () => {
+    wantsCode = true;
+    say();
+    showSignIn(true);
+    askForCode();
+  };
+
+  $('setup').onsubmit = (event) => {
+    event.preventDefault();
+    attemptAt(event.target, async () => {
+      const code = $('code').value.trim();
+      if (!code) {
+        $('code').focus();
+        throw new Error('no_code');
       }
-      tally('sign_in_ended', 'worked');
+      const optionsJSON = await api('auth/register/options', 'POST', { code });
+      const response = await startRegistration({ optionsJSON });
+      await api('auth/register/verify', 'POST', { code, response });
+      $('code').value = '';
       await start();
     });
+  };
 
-function askForCode() {
-  $('code').focus({ preventScroll: true });
-  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  $('setup').scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' });
+  $('logout').onclick = () =>
+    attempt(async () => {
+      await api('auth/logout', 'POST', {});
+      history.replaceState(null, '', '#routes');
+      showSignIn(true);
+      // Whether any passkey is left to sign in with.
+      await start();
+    });
 }
-$('to-code').onclick = askForCode;
-$('use-code').onclick = () => {
-  wantsCode = true;
-  say();
-  showSignIn(true);
-  askForCode();
-};
-
-$('setup').onsubmit = (event) => {
-  event.preventDefault();
-  attemptAt(event.target, async () => {
-    const code = $('code').value.trim();
-    if (!code) {
-      $('code').focus();
-      throw new Error('no_code');
-    }
-    const optionsJSON = await api('auth/register/options', 'POST', { code });
-    const response = await startRegistration({ optionsJSON });
-    await api('auth/register/verify', 'POST', { code, response });
-    $('code').value = '';
-    await start();
-  });
-};
-
-$('logout').onclick = () =>
-  attempt(async () => {
-    await api('auth/logout', 'POST', {});
-    history.replaceState(null, '', '#routes');
-    showSignIn(true);
-    // Whether any passkey is left to sign in with.
-    await start();
-  });
 
 window.addEventListener('hashchange', () => {
+  const link = friend?.link;
   go();
-  if (needsRead()) refresh();
+  // The address may have brought a friend another link.
+  if (needsRead() || friend?.link !== link) refresh();
 });
 document.addEventListener('visibilitychange', () => {
   clearTimeout(timer);

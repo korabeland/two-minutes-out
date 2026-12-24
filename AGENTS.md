@@ -1,6 +1,6 @@
 # Two Minutes Out
 
-A private web app for one person on Cloudflare's free Workers plan. It saves Metrorail routes and shows the next trains, rail delays and elevator outages for each. It also saves Metrobus stops and shows the next buses at each.
+A private web app for one person, the owner, and the friends they send a private link, on Cloudflare's free Workers plan. It saves Metrorail routes and shows the next trains, rail delays and elevator outages for each. It also saves Metrobus stops and shows the next buses at each.
 
 ## Build, test, publish
 
@@ -13,7 +13,7 @@ Needs Node 24 and, for the browser journey, Google Chrome.
 | Run locally on made-up test data | `npx wrangler dev test/recorded-worker.ts --var WMATA_API_KEY:any --var SETUP_CODE:LOCAL` |
 | Publish | Merge to `main` (see “Publishing”) |
 
-There is no separate build step. Before it runs or publishes, Wrangler runs `scripts/build.mjs`, which writes the libraries the page uses, `index.html`, the manifest and a minified `count.js` into `public/`. Edit the sources in `page/`.
+There is no separate build step. Before it runs or publishes, Wrangler runs `scripts/build.mjs`, which writes the libraries the page uses, `index.html`, `friend.html`, the manifest and a minified `count.js` into `public/`. Edit the sources in `page/`. Both pages come from `page/index.html`: what stands between `<!--owner-->` and `<!--/owner-->` is only on the owner's page, and `friend` marks a friend's.
 
 The app's displayed name is only in `app-name.json`. The WMATA wording and the word "Metro" for the rail system and its buses are not the app's name.
 
@@ -52,6 +52,17 @@ A setup code works once. To add another passkey, set `SETUP_CODE` to a new value
 
 To shut out a lost phone, open Settings on another signed-in device and remove the phone's passkey. That ends every sign-in made with that passkey, except on the device doing it. A passkey that iCloud shares is the same one on every device it reaches, so removing it can leave none. Signing out alone does not stop a phone from signing in again. Once no passkey is left, the next sign-in needs a new `SETUP_CODE`. If no device is signed in, set a new `SETUP_CODE` first and sign in with it.
 
+## Friends
+
+The owner makes one private link in Settings, under “Share with a friend”, and sends it to as many friends as they like. Ending it there ends it for all of them, and making another starts again. It is not the setup code, which would make a friend a second owner.
+
+- The link is `/friend#` and a secret. What stands after the `#` is in no request's address; the page sends it in the header `x-friend`. The server keeps only its hash, so only the device that made the link can hand it out again.
+- A friend's routes and bus stops live in their own browser's storage and go along with each request. The server answers from them and keeps none of them. A friend's look may refresh the shared lists of stations, stops and line running times, never a trip's timetable or fare.
+- Friends have addresses of their own, `/api/friend/…`. They use no cookie and never read the owner's routes, stops, sign-ins or passkeys, and `test/friend.test.ts` holds them to that. The board they get has the shape of the owner's.
+- The owner and friends share one read of the train list, the alerts and the bus feed. All friends together have an allowance of further reads, in `src/reads.ts`, so they cannot use up the owner's.
+- `/friend` has no manifest. A Home Screen icon opens the address its manifest names, and that would lose the secret. An iPhone's Home Screen app starts with none of the trips saved in Safari, so the page asks for the Home Screen before the first save.
+- A friend's trips belong to this web address. Under another one they start empty.
+
 ## Rules
 
 - Free plan only: no paid feature and no payment details.
@@ -67,7 +78,9 @@ To shut out a lost phone, open Settings on another signed-in device and remove t
 
 ## Layout
 
-- `src/store.ts`: the one Durable Object, with sign-in, sessions, saved routes and bus stops, and the kept station, travel, stop list and timetable answers.
+- `src/store.ts`: the one Durable Object, with sign-in, sessions, saved routes and bus stops, the hash of the friends' link, and the kept station, travel, stop list and timetable answers.
+- `src/reads.ts`: how often WMATA is read, for the owner and for friends. `src/answers.ts`: what the owner's and friends' addresses share, with the limits and checks of what may be saved.
+- `src/friends.ts`: the friends' addresses.
 - `src/board.ts`, `src/routes.ts`: what each saved route shows. `src/live.ts`: where the trains of the open route are.
 - `src/buses.ts`, `src/bus-names.ts`: what each saved bus stop shows, what the sides of a corner have, the stop list for search and its tidied names. Trains and buses fail apart: an answer about trains that could not be read still carries the buses.
 - `page/`, `public/`: the page. It holds no data.
@@ -78,7 +91,9 @@ To shut out a lost phone, open Settings on another signed-in device and remove t
 - `public/words.js`, `public/trains.js`: what a route says, also to a screen reader, and how its minutes fall between reads. `public/screens.js`, `public/add.js` and `public/app.js` put them on the page.
 - `public/stops.js`: what a saved bus stop says at one moment, also to a screen reader. `public/stop-screens.js` puts it in the list and on the stop's own screen.
 - `public/add-stop.js`: the sheet that asks what to add, and the one that finds a bus stop, saves it and changes its buses. `public/find.js` is its search: which corners match the words typed.
-- `public/devices.js`: the devices and passkeys in Settings, and what removing a passkey will do.
+- `public/devices.js`: the devices and passkeys in Settings, what removing a passkey will do, and the question before anything that cannot be undone.
+- `public/share.js`: “Share with a friend” in Settings.
+- `public/friend.js`: the friend's page. It keeps the link and what they save, and answers `public/app.js` in the owner's words, so that every screen serves both.
 - Station search and stop search are Basecoat's combobox. `scripts/build.mjs` copies it into `public/vendor/`. Basecoat's stylesheet has short class names of its own, such as `badge`, so look there before naming a new class.
 - A new file in `public/` that the page needs also goes in the list in `public/sw.js`, or the page does not open without a signal.
 - `test/fixtures/`: made-up replies in the formats of WMATA's feeds, used by every test. `test/trips.ts` makes up the train positions. The bus replies are in `test/bus-data.ts`, because their times follow the clock.
