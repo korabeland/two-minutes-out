@@ -1,8 +1,8 @@
 // Intent: the approved design draws each route as a line with 45-degree bends and shows its trains moving
-// toward the rider.
+// toward the rider. The approved plan for bus stops draws buses as boxes on a road, each with its number to read.
 import { expect, it } from 'vitest';
 // @ts-expect-error The page's own script is plain JavaScript.
-import { across, sketch, strip } from '../public/line.js';
+import { across, road, sketch, strip } from '../public/line.js';
 
 const route = { legs: [{ lines: ['OR', 'SV'], stops: ['A', 'B', 'C'] }, { lines: ['GR'], stops: ['C', 'D'] }] };
 
@@ -37,4 +37,21 @@ it('brings a train closer each minute, up to the ring where the rider gets on', 
   expect(new Set(x).size).toBe(5);
   expect(x[0]).toBeGreaterThan(0);
   expect(x.at(-1)).toBeLessThan(ring);
+});
+
+it('brings each bus closer to the stop, and keeps buses due at the same time apart', () => {
+  const at = (minutes: number) => {
+    const drawing = road({ buses: [['a', 'D50', 0], ['b', 'D5X', 0], ['c', 'REX12', 2]].map(([id, bus, later]) => ({ id, bus, minutes: minutes + Number(later) })) }, 390);
+    const boxes = drawing.trains.map(({ at: [x], long }: { at: number[]; long: number }) => [x! - long / 2, x! + long / 2]);
+    return { boxes, stop: drawing.rings[0].at[0] - drawing.rings[0].rx };
+  };
+  for (const minutes of [0, 1, 4]) {
+    const { boxes, stop } = at(minutes);
+    expect(boxes).toHaveLength(3);
+    [[stop], ...boxes].slice(0, 3).forEach(([left], i) => expect(boxes[i]![1]).toBeLessThan(left!));
+  }
+  expect(at(1).boxes[0]![0]).toBeGreaterThan(at(4).boxes[0]![0]!);
+  // Too far to draw where it belongs, the first bus waits at the side of the screen, and the rest are left to the words.
+  expect(at(60).boxes).toHaveLength(1);
+  expect(at(60).boxes[0]![0]).toBeGreaterThan(0);
 });

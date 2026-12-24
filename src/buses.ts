@@ -27,6 +27,14 @@ export interface Coming {
   at: number;
   min: number;
 }
+/** A chosen bus of which no live one is listed. */
+interface Quiet {
+  bus: string;
+  /** Its next time by the timetable, or null when there is none, or no timetable. */
+  next: Coming | null;
+  /** By the timetable each of its trips ends at this stop, so nobody can board it here. */
+  ends: boolean;
+}
 
 const DAY = 24 * 60 * 60 * 1000;
 /** Every viewer shares one read of the live feed for this long. */
@@ -138,6 +146,12 @@ class Timetable {
     return endsHere(own.reduce((nearest, row) => (off(row) < off(nearest) ? row : nearest)));
   }
 
+  /** Whether every trip of this bus ends at this stop. A bus without a trip that day is not said to. */
+  onlyEnds(route: string): boolean {
+    const rows = this.rows.filter((row) => row.route === route);
+    return rows.length > 0 && rows.every(endsHere);
+  }
+
   /** The direction of the buses that go on from here, such as South. */
   heading(): string | null {
     const counts = new Map<string, number>();
@@ -151,6 +165,11 @@ class Timetable {
 /** How many more timetables a request may ask WMATA for. */
 interface Budget {
   left: number;
+}
+
+/** How the newest read of the live feed went: why it failed, or null. */
+interface Heard {
+  unread: WmataError['reason'] | null;
 }
 
 interface Entry {
@@ -190,6 +209,10 @@ export function corners(stops: BusStop[]): Corner[] {
   return [...byName.values()].sort((a, b) => a[0].localeCompare(b[0]));
 }
 
+/** The next buses, and the first of any bus that only comes after them, so that no bus goes missing unsaid. */
+const soonest = (coming: Coming[]) =>
+  coming.filter((one, i) => i < SHOWN || coming.findIndex(({ bus }) => bus === one.bus) === i);
+
 /** The answer, or null when it takes longer than the time given; the work carries on. */
 function within<T>(work: Promise<T>, ms: number): Promise<T | null> {
   let timer: ReturnType<typeof setTimeout>;
@@ -201,7 +224,7 @@ function within<T>(work: Promise<T>, ms: number): Promise<T | null> {
 export class Buses {
   private list: StopList | null = null;
   private listRead: Promise<StopList> | null = null;
-  private feed: { at: number; read: Promise<WmataError | null> } | null = null;
+  private feed: { at: number; read: Promise<Heard> } | null = null;
   /** The latest good read of the live feed. Only in memory: no past arrivals are stored. */
   private last: { bytes: Uint8Array; time: number } | null = null;
   private readonly timetables = new Map<string, Entry>();
@@ -242,15 +265,15 @@ export class Buses {
   }
 
   /** Reads the live feed unless a read is new enough, and says why the newest one failed, if it did. */
-  private live(now: number): Promise<WmataError | null> {
+  private live(now: number): Promise<Heard> {
     if (!this.feed || now - this.feed.at >= FEED_FOR) {
       const read = this.wmata()
         .busFeed()
         .then((bytes) => {
           this.last = { bytes, time: parseBusFeed(bytes, []).time };
-          return null;
+          return { unread: null };
         })
-        .catch((error) => (error instanceof WmataError ? error : new WmataError('unavailable')));
+        .catch((error) => ({ unread: error instanceof WmataError ? error.reason : 'unavailable' }));
       this.feed = { at: now, read };
       this.later(read);
     }
@@ -352,7 +375,6 @@ export class Buses {
     const live: Coming[] = rows
       .filter((a) => a.assigned && !a.skipped && a.at >= second && a.at <= second + HORIZON && !timetable?.ends(a))
       .sort((a, b) => a.at - b.at)
-      .slice(0, SHOWN)
       .map((a) => ({
         bus: a.route,
         destination: timetable?.destination(a) ?? null,
@@ -362,7 +384,7 @@ export class Buses {
     return { live, skipped: new Set(rows.filter((a) => a.skipped).map(tripKey)) };
   }
 
-  /** The next buses by the timetable, for when no live one is listed. A trip cancelled or ending here is left out. */
+  /** Every coming time of these buses by the timetable. A trip cancelled or ending here is left out. */
   private scheduled(timetable: Timetable, buses: string[], skipped: Set<string>, now: number): Coming[] {
     const second = Math.floor(now / 1000);
     return timetable.rows
@@ -370,7 +392,6 @@ export class Buses {
       .map((row) => ({ row, at: instant(row.time) }))
       .filter(({ at }) => at >= second)
       .sort((a, b) => a.at - b.at)
-      .slice(0, SHOWN)
       .map(({ row, at }) => ({
         bus: row.route,
         destination: recase(row.headsign ?? '') || null,
@@ -396,6 +417,7 @@ export class Buses {
       direction: null as string | null,
       listed: true,
       arrivals: [] as Coming[],
+      quiet: [] as Quiet[],
       timetable: null as Coming[] | null,
     });
     if (!saved.length) return { ageSeconds: null, unread: null, stops: [] };
@@ -408,31 +430,34 @@ export class Buses {
       const budget = { left: TIMETABLES_PER_BOARD };
       // The results are dropped: kept, each answer would stay in memory as part of the next one's queue.
       this.queue = Promise.allSettled([this.queue, trains]).then(() => {});
-      const [failed, known, timetables] = await Promise.all([
-        within(
-          this.live(now).then((error) => ({ error })),
-          WAIT,
-        ),
+      const [read, known, timetables] = await Promise.all([
+        within(this.live(now), WAIT),
         list,
         Promise.all(saved.map((s) => this.day(s.stop, now, true, WAIT, budget))),
       ]);
-      const unread = failed ? (failed.error?.reason ?? null) : ('unavailable' as const);
       const heard = this.heard(saved.map((s) => s.stop));
       return {
         ageSeconds: this.age(),
-        unread,
+        unread: read ? read.unread : ('unavailable' as const),
         stops: saved.map((stop, i) => {
           const found = known?.byId.get(stop.stop);
           if (known && !found) return { ...bare(stop), listed: false };
           const timetable = timetables[i]!;
           const { live, skipped } = this.arriving(heard, stop.stop, stop.buses, timetable, now);
+          const quiet = stop.buses.filter((bus) => !live.some((coming) => coming.bus === bus));
+          const planned = quiet.length && timetable ? this.scheduled(timetable, quiet, skipped, now) : null;
           return {
             ...bare(stop),
             corner: found?.corner ?? null,
             direction: timetable?.heading() ?? null,
-            arrivals: live,
-            // Null is a timetable not read, or not needed while a live bus is listed.
-            timetable: !live.length && timetable ? this.scheduled(timetable, stop.buses, skipped, now) : null,
+            arrivals: soonest(live),
+            quiet: quiet.map((bus) => ({
+              bus,
+              next: planned?.find((coming) => coming.bus === bus) ?? null,
+              ends: timetable?.onlyEnds(bus) ?? false,
+            })),
+            // The quiet buses' times. Null is a timetable not read, or not needed while every chosen bus is live.
+            timetable: planned && soonest(planned),
           };
         }),
       };
@@ -445,21 +470,32 @@ export class Buses {
   async sides(ids: string[], savedIds: string[], now: number) {
     const list = await this.stops(now);
     const budget = { left: TIMETABLES_PER_CORNER };
-    const [, timetables] = await Promise.all([
+    const [read, timetables] = await Promise.all([
       within(this.live(now), WAIT),
       Promise.all(ids.map((id) => this.day(id, now, savedIds.includes(id), 3 * WAIT, budget))),
     ]);
     const heard = this.heard(ids);
-    return ids.map((id, i) => {
-      const { corner, routes } = list.byId.get(id)!;
-      const timetable = timetables[i]!;
-      return {
-        stop: id,
-        corner,
-        direction: timetable?.heading() ?? null,
-        buses: routes.map((bus) => ({ bus, destinations: timetable?.usual(bus) ?? [] })),
-        next: this.arriving(heard, id, routes, timetable, now).live[0] ?? null,
-      };
-    });
+    return {
+      /** Why the live times could not be read. A bus without a next time then does not mean that none is due. */
+      unread: read ? read.unread : ('unavailable' as const),
+      sides: ids.map((id, i) => {
+        const { corner, routes } = list.byId.get(id)!;
+        const timetable = timetables[i]!;
+        const { live } = this.arriving(heard, id, routes, timetable, now);
+        return {
+          stop: id,
+          corner,
+          direction: timetable?.heading() ?? null,
+          /** Whether the timetable was read, which alone says where each bus goes. */
+          timetable: timetable !== null,
+          buses: routes.map((bus) => ({
+            bus,
+            destinations: timetable?.usual(bus) ?? [],
+            ends: timetable?.onlyEnds(bus) ?? false,
+            next: live.find((coming) => coming.bus === bus) ?? null,
+          })),
+        };
+      }),
+    };
   }
 }

@@ -3,6 +3,8 @@
 // bus times with destinations, the timetable's times where no bus is live; one read of the live feed serves 20
 // seconds and none is made while nobody looks; no past buses or looked-at stops are stored; buses fail alone.
 // A bus that ends its trip at the stop is left out, as nobody can board it; one that may go on is never hidden.
+// Nothing goes missing unsaid: a chosen bus of which none is live, buses while the trains cannot be read, and
+// whether an empty next bus means that none is due or that the live times or the timetable were not read.
 // The stops, times and buses are made up.
 import { abortAllDurableObjects, env, runInDurableObject, SELF } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -143,7 +145,7 @@ describe('names', () => {
 describe('finding a stop', () => {
   it('lists every stop once, the two sides of a corner together', async () => {
     const { corners } = (await call('bus/stops')).body;
-    expect(corners).toHaveLength(23);
+    expect(corners).toHaveLength(26);
     expect(corners[0]).toEqual([
       '14th St and Park Rd NW',
       [
@@ -165,36 +167,89 @@ describe('finding a stop', () => {
   });
 
   it('tells each side of a corner apart, and stores nothing about the stops looked at', async () => {
-    arrivals = [{ stop: '9000002', route: 'D50', direction: 0, start: '11:50:00', at: SECOND + 7 * 60 }];
-    const { sides } = (await call('bus/corner?stops=9000001,9000002,9000003')).body;
+    arrivals = [
+      { stop: '9000001', route: 'D5X', direction: 1, start: '12:10:00', at: SECOND + 5 * 60 },
+      { stop: '9000002', route: 'D50', direction: 0, start: '11:50:00', at: SECOND + 7 * 60 },
+    ];
+    const { unread, sides } = (await call('bus/corner?stops=9000001,9000002,9000003')).body;
+    expect(unread).toBeNull();
     expect(sides).toEqual([
       {
         stop: '9000001',
         corner: '14th St and Park Rd NW',
         direction: 'South',
+        timetable: true,
         buses: [
-          { bus: 'D50', destinations: ["L'Enfant Plaza", 'LeDroit Park', 'Archives'] },
-          { bus: 'D5X', destinations: ['McPherson Sq'] },
+          { bus: 'D50', destinations: ["L'Enfant Plaza", 'LeDroit Park', 'Archives'], ends: false, next: null },
+          {
+            bus: 'D5X',
+            destinations: ['McPherson Sq'],
+            ends: false,
+            next: { bus: 'D5X', destination: 'McPherson Sq', at: SECOND + 5 * 60, min: 5 },
+          },
         ],
-        next: null,
       },
       {
         stop: '9000002',
         corner: '14th St and Park Rd NW',
         direction: 'North',
-        buses: [{ bus: 'D50', destinations: ['Petworth'] }],
-        next: { bus: 'D50', destination: 'Petworth', at: SECOND + 7 * 60, min: 7 },
+        timetable: true,
+        buses: [
+          {
+            bus: 'D50',
+            destinations: ['Petworth'],
+            ends: false,
+            next: { bus: 'D50', destination: 'Petworth', at: SECOND + 7 * 60, min: 7 },
+          },
+        ],
       },
       {
         stop: '9000003',
         corner: '3636 Cloud Ave',
         direction: null,
-        buses: [{ bus: 'C99', destinations: [] }],
-        next: null,
+        timetable: true,
+        buses: [{ bus: 'C99', destinations: [], ends: false, next: null }],
       },
     ]);
     expect(await storedKeys()).toEqual(['bus-stops']);
     expect((await call('bus/corner?stops=1234567')).status).toBe(400);
+  });
+
+  it('says of a corner’s sides what could not be read, so an empty next bus is not taken for no bus', async () => {
+    broken = [FEED];
+    expect((await call('bus/corner?stops=9000001')).body).toMatchObject({
+      unread: 'unavailable',
+      sides: [{ timetable: true, buses: [{ next: null }, { next: null }] }],
+    });
+    broken = [SCHEDULE];
+    at(NOON + 20_000);
+    arrivals = [{ stop: '9000002', route: 'D50', direction: 0, start: '11:50:00', at: SECOND + 7 * 60 }];
+    expect((await call('bus/corner?stops=9000002')).body).toMatchObject({
+      unread: null,
+      sides: [{ timetable: false, buses: [{ bus: 'D50', destinations: [], ends: false, next: { min: 6 } }] }],
+    });
+  });
+
+  it('marks a bus whose every trip ends at the stop', async () => {
+    const { sides } = (await call('bus/corner?stops=9000007,9000008,9000004')).body;
+    expect(sides.map((side: any) => side.buses.map((b: any) => [b.bus, b.ends]))).toEqual([
+      [['M20', true]],
+      [
+        ['M20', false],
+        ['M22', true],
+        // Without a trip today nothing says that it ends here.
+        ['M24', false],
+      ],
+      [
+        ['C10', false],
+        ['C12', false],
+      ],
+    ]);
+    await save('9000008', ['M22', 'M24']);
+    expect((await buses()).stops[0].quiet).toEqual([
+      { bus: 'M22', next: null, ends: true },
+      { bus: 'M24', next: null, ends: false },
+    ]);
   });
 });
 
@@ -298,6 +353,24 @@ describe('the bus times', () => {
     ]);
   });
 
+  it('name each chosen bus of which none is live beside those that are, with its next timetable time', async () => {
+    await save('9000001', ['D50', 'D5X']);
+    const D50 = (min: number): Arrival => ({ stop: '9000001', route: 'D50', start: '12:00:00', at: SECOND + min * 60 });
+    arrivals = [D50(3)];
+    const [stop] = (await buses()).stops;
+    const next = { bus: 'D5X', destination: 'McPherson Sq', at: SECOND + 28 * 60, min: 28 };
+    expect(stop.arrivals).toMatchObject([{ bus: 'D50' }]);
+    expect(stop.quiet).toEqual([{ bus: 'D5X', next, ends: false }]);
+    expect(stop.timetable).toEqual([next]);
+
+    // Behind six others a live bus is still named, and so it is not said to be missing.
+    at(NOON + 20_000);
+    arrivals = [...[3, 6, 9, 12, 15, 18, 21].map(D50), { stop: '9000001', route: 'D5X', start: '12:10:00', at: SECOND + 28 * 60 }];
+    const [later] = (await buses()).stops;
+    expect(later.arrivals.map((a: any) => a.bus)).toEqual([...Array(6).fill('D50'), 'D5X']);
+    expect(later).toMatchObject({ quiet: [], timetable: null });
+  });
+
   it('leave out a bus that ends its trip here, and keep every bus that may go on', async () => {
     await save('9000004', ['C10', 'C12']);
     const bus = (route: string, direction: number, start: string, min: number, rest: Partial<Arrival> = {}): Arrival => ({
@@ -355,10 +428,9 @@ describe('the bus times', () => {
       {
         direction: 'South',
         buses: [
-          { bus: 'C10', destinations: ['Harbor Point'] },
-          { bus: 'C12', destinations: ['Orchard Loop'] },
+          { bus: 'C10', destinations: ['Harbor Point'], next: null },
+          { bus: 'C12', destinations: ['Orchard Loop'], next: null },
         ],
-        next: null,
       },
     ]);
   });
@@ -478,6 +550,20 @@ describe('reading WMATA', () => {
     expect(body.routes[0].trains.length).toBeGreaterThan(0);
     expect(body.buses).toMatchObject({ unread: 'unavailable', ageSeconds: 60 });
     expect(body.buses.stops[0].arrivals[0]).toMatchObject({ min: 9 });
+  });
+
+  it('keeps the bus times when the trains cannot be read', async () => {
+    await call('routes', 'POST', { from: 'A01', to: 'C15' });
+    await save('9000001', ['D50']);
+    await call('board');
+    broken = asked.map((url) => url.pathname).filter((path) => path.startsWith('/StationPrediction'));
+    expect(broken).not.toEqual([]);
+    at(NOON + 60_000);
+    arrivals = [{ stop: '9000001', route: 'D50', start: '12:00:00', at: SECOND + 10 * 60 }];
+    expect(await call('board')).toMatchObject({
+      status: 502,
+      body: { error: 'unavailable', buses: { unread: null, stops: [{ name: 'Home', arrivals: [{ bus: 'D50', min: 9 }] }] } },
+    });
   });
 
   it('still gives the live times when only the stop list cannot be read', async () => {

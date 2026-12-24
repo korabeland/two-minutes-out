@@ -117,13 +117,29 @@ h2 { margin: calc(26 * var(--px)) 0 calc(4 * var(--px)); font-size: calc(20 * va
 .lead .about { color: var(--ink-2); font-size: calc(17 * var(--px)); font-weight: 650; line-height: 1; }
 .lead .unit { display: block; font-size: calc(17 * var(--px)); font-weight: 700; line-height: 1.05; white-space: nowrap; }
 .lead .then { display: block; margin-top: 2px; color: var(--ink-2); font-size: calc(14 * var(--px)); font-weight: 550; letter-spacing: 0; white-space: nowrap; }
-.lead.old b { color: var(--ink-2); }
+.lead.old b, .lead .clock + .rest .unit { color: var(--ink-2); }
 .lead.none { display: block; width: auto; }
 .lead.none p { font-size: calc(17 * var(--px)); font-weight: 700; }
 .lead.none p + p { color: var(--ink-2); font-size: calc(15 * var(--px)); font-weight: 600; }
 .notes:not(:empty) { padding-bottom: calc(10 * var(--px)); }
 .notes .slow { margin-top: 2px; margin-bottom: 6px; }
 .notes .quiet { margin-top: 3px; }
+
+/* A saved bus stop. Its road is a straight piece, so the words stand in the usual flow around it. */
+.top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; margin-right: var(--gap); }
+.stop .takes { flex-wrap: wrap; align-items: center; }
+.corner { width: fit-content; margin: 0 var(--gap) 0 auto; padding: 3px 0 6px; font-size: calc(16 * var(--px)); font-weight: 650; text-align: right; text-wrap: balance; }
+.top .corner { margin-right: 0; padding: 0; }
+.stop .note.plain { margin-bottom: 8px; }
+.road { position: relative; display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); column-gap: 14px; min-height: 98px; padding: 38px var(--gap) 0; }
+.road > svg { position: absolute; left: 0; top: 0; }
+.aboard { display: flex; gap: 5px; align-items: baseline; font-size: calc(16 * var(--px)); font-weight: 650; line-height: 1.3; }
+.aboard .plate { font-size: calc(14.5 * var(--px)); }
+.road .aboard { grid-area: 1 / 2; justify-self: end; text-align: right; }
+.road.under .lead { grid-area: 2 / 1 / auto / span 2; }
+.road.under .aboard { grid-area: 1 / 1 / auto / span 2; }
+.road .none { grid-area: 1 / 1 / auto / span 2; padding-top: 6px; }
+.road .none p { color: var(--ink-2); font-size: calc(24 * var(--px)); font-weight: 750; letter-spacing: -0.015em; }
 
 /* One route, station by station. */
 #live .note:is(.slow, .plain) { margin-bottom: 14px; }
@@ -149,6 +165,26 @@ h2 { margin: calc(26 * var(--px)) 0 calc(4 * var(--px)); font-size: calc(20 * va
 .facts p { color: var(--ink-2); font-size: calc(15 * var(--px)); font-weight: 500; line-height: 1.35; }
 .facts p + p { margin-top: 6px; }
 #live > .btn.go { margin-top: calc(30 * var(--px)); }
+
+/* One stop, bus by bus. */
+#stop .note.plain { margin-bottom: 14px; }
+#stop-body .lead { --number: 76; margin: calc(14 * var(--px)) var(--gap) 0; }
+#stop-body .lead.none p:first-child { font-size: calc(26 * var(--px)); font-weight: 800; letter-spacing: -0.02em; }
+#stop-body .aboard { margin: calc(12 * var(--px)) var(--gap) 0; font-size: calc(20 * var(--px)); font-weight: 700; }
+#stop-body .aboard .plate { font-size: calc(17 * var(--px)); line-height: calc(21 * var(--px)); }
+.road-down { margin-top: 16px; }
+.road-down .end { margin-bottom: 18px; padding: 6px var(--gap) 6px 92px; font-size: calc(17 * var(--px)); font-weight: 700; }
+.road-down ul { margin: 0; padding: 0 0 10px; }
+.road-down li { min-height: calc(54 * var(--px)); padding-left: 92px; font-size: calc(18 * var(--px)); font-weight: 650; line-height: 1.15; }
+.road-down .to { flex: 1; min-width: 0; font-size: inherit; font-weight: inherit; position: static; translate: none; white-space: normal; }
+.road-down strong { font-weight: 750; white-space: nowrap; }
+.road-down .old { color: var(--ink-2); }
+.aboard.old { color: var(--ink-2); }
+#stop-body :is(h2, .fine) { margin-inline: var(--gap); }
+#stop-body .fine { padding-top: calc(8 * var(--px)); }
+.both { display: flex; flex-wrap: wrap; gap: 10px; margin: calc(18 * var(--px)) var(--gap) 0; }
+.both .btn.go { flex: 1 1 auto; min-height: calc(48 * var(--px)); border-width: 1.5px; font-size: calc(16 * var(--px)); font-weight: 650; }
+.both .btn + .btn:last-child { border-color: var(--rule); }
 
 /* Nothing saved yet. */
 .art { position: relative; overflow: hidden; height: calc(var(--off-y) + 24px + 48px); padding-top: 48px; }
@@ -199,6 +235,60 @@ dialog::backdrop { background: rgb(5 8 14 / 0.42); }
 .row [role='option'] { min-height: 44px; font-size: calc(17 * var(--px)); line-height: 1.25; white-space: normal; }
 .picking #add-art { display: none; }
 
+/* What to add, and the steps to a bus stop. */
+#kind { height: auto; max-height: calc(100% - 72px - env(safe-area-inset-top)); padding: 14px 0 calc(24px + env(safe-area-inset-bottom)); }
+#kind header { margin-bottom: 10px; }
+.kind { display: flex; align-items: center; gap: 16px; width: 100%; padding: calc(16 * var(--px)) var(--gap); border-top: 1px solid var(--rule); text-align: left; }
+.kind .line-map { flex: none; overflow: hidden; }
+#stop-sheet b, .kind b { display: block; font-size: calc(20 * var(--px)); font-weight: 750; letter-spacing: -0.015em; line-height: 1.15; }
+#stop-sheet small, .kind small { display: block; margin-top: 3px; color: var(--ink-2); font-size: calc(15 * var(--px)); font-weight: 500; line-height: 1.3; }
+@media (hover: hover) { :is(.kind, button.side, .tick):hover { background: var(--chip); } }
+:is(.kind, .side, .tick input):focus-visible { outline-offset: -3px; }
+#stop-form { display: flex; flex-direction: column; min-height: 100%; padding: 14px 0 calc(24px + env(safe-area-inset-bottom) + var(--keyboard, 0px)); }
+#stop-form > .btn { flex: none; margin: 14px var(--gap) 0; }
+#stop-save { margin-top: auto !important; }
+#stop-save:disabled { opacity: 0.35; }
+#stop-form .fine { margin-inline: var(--gap); }
+#stop-form .fine:empty { display: none; }
+#stop-title:focus { outline: none; }
+/* With no way back, the button that closes the sheet stands first. */
+#stop-back[hidden] + h2 { grid-area: 1 / 2; }
+#stop-back[hidden] ~ #stop-close { grid-area: 1 / 1; }
+.field { display: block; width: calc(100% - 2 * var(--gap)); height: auto; min-height: calc(52 * var(--px)); margin: 8px var(--gap); padding: 6px 14px; border: 2px solid var(--ink); border-radius: 16px; background: var(--paper); color: var(--ink); box-shadow: none; font-size: max(16px, calc(19 * var(--px))); font-weight: 600; line-height: 1.25; }
+.field::placeholder { color: var(--ink-2); font-weight: 500; opacity: 1; }
+#stop-box { display: block; width: auto; }
+#stop-box > svg { left: calc(var(--gap) + 14px); top: calc(8px + 26 * var(--px) - 11px); width: 22px; height: 22px; }
+#stop-box > .field { width: calc(100% - 2 * var(--gap)); padding-left: 44px; }
+#stop-box > .field:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+/* The matches are the screen itself, not a list laid over it. */
+#stop-box [data-popover] { position: static; width: auto; max-width: none; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; opacity: 1; scale: none; translate: none; transition: none; }
+#stop-box [data-popover][aria-hidden='true'] { display: none; }
+#stop-box [role='listbox'] { max-height: none; padding: 0; border-radius: 0; }
+#stop-box [role='option'] { display: block; padding: calc(12 * var(--px)) var(--gap); border-bottom: 1px solid var(--rule); border-radius: 0; font-size: calc(17 * var(--px)); white-space: normal; }
+.plates { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
+.plate { display: inline-block; flex: none; padding: 0 5px; border: 2px solid var(--ink); border-radius: 6px; background: var(--paper); color: var(--ink); font-size: calc(14 * var(--px)); font-weight: 750; line-height: calc(17 * var(--px)); letter-spacing: 0; white-space: nowrap; }
+.plate.old { border-color: var(--ink-2); color: var(--ink-2); }
+#stop-hints { padding: 6px var(--gap); color: var(--ink-2); font-weight: 500; }
+#stop-hints p { margin: 8px 0 0; }
+#stop-sides { margin: 8px 0 0; padding: 0; border-bottom: 1px solid var(--rule); }
+.side { display: flex; gap: 14px; align-items: flex-start; width: 100%; padding: calc(16 * var(--px)) var(--gap); border-top: 1px solid var(--rule); text-align: left; }
+.side > svg { width: 40px; height: 40px; margin-top: -2px; stroke-width: 3; }
+div.side { color: var(--ink-2); }
+.side .words { flex: 1; min-width: 0; }
+.serves { display: flex; gap: 8px; align-items: baseline; margin-top: 8px; font-size: calc(16 * var(--px)); font-weight: 600; line-height: 1.25; }
+.serves .soon { margin-left: auto; color: var(--ink-2); font-weight: 550; white-space: nowrap; }
+.serves.old { color: var(--ink-2); }
+#stop-choice fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+#stop-ticks { margin-top: 8px; border-bottom: 1px solid var(--rule); }
+#stop-ticks:empty { display: none; }
+#stop-only { margin: 14px var(--gap); font-weight: 600; line-height: 1.4; }
+#stop-facts { margin-bottom: 6px; }
+#stop-choice > label { display: block; margin-top: 18px; }
+.tick { display: flex; gap: 14px; align-items: center; min-height: 56px; padding: 8px var(--gap); border-top: 1px solid var(--rule); font-size: calc(17 * var(--px)); font-weight: 600; }
+.tick input { appearance: none; display: grid; place-items: center; flex: none; width: 28px; height: 28px; margin: 0; border: 2.5px solid var(--ink); border-radius: 8px; background: var(--paper); }
+.tick input:checked { background: var(--ink); }
+.tick input:checked::after { content: ''; width: 7px; height: 13px; margin-top: -4px; border: solid var(--paper); border-width: 0 3px 3px 0; rotate: 45deg; }
+
 /* The question before a passkey is removed. */
 #forget { height: auto; max-height: calc(100% - 72px - env(safe-area-inset-top)); padding: 26px var(--gap) calc(24px + env(safe-area-inset-bottom)); }
 #forget h2 { margin: 0 0 8px; scroll-margin-top: 26px; }
@@ -228,7 +318,7 @@ dialog::backdrop { background: rgb(5 8 14 / 0.42); }
 @media (max-width: 350px) { .large .lead .about { flex-basis: 100%; } }
 .large .lead .rest { display: contents; }
 .large .lead .then { flex-basis: 100%; margin: 0; font-size: calc(28 * var(--px)); font-weight: 600; white-space: normal; }
-.large .lead:not(:has(.clock)) .then::after { content: '\00a0min'; }
+.large .lead:not(:has(.clock)) .then:not(.bare)::after { content: '\00a0min'; }
 .large .lead.none { margin-bottom: 14px; }
 .large .lead.none p { font-size: calc(32 * var(--px)); line-height: 1.15; }
 .large .lead.none p + p { margin-top: 6px; font-size: calc(26 * var(--px)); }
@@ -255,3 +345,25 @@ dialog::backdrop { background: rgb(5 8 14 / 0.42); }
 .large .row [role='option'] { font-size: calc(28 * var(--px)); }
 .large #add-art { min-height: 142px; padding-top: 28px; }
 .large #add-art span { display: none; }
+.large .stop .top { display: block; }
+.large .plate, .large :is(.aboard, #stop-body .aboard) .plate { padding: 0 7px; border-width: 3px; border-radius: 9px; font-size: calc(25 * var(--px)); line-height: calc(32 * var(--px)); }
+.large .aboard { flex-basis: 100%; font-size: calc(32 * var(--px)); font-weight: 700; line-height: 1.15; }
+.large .lead .aboard { margin: 0; }
+.large .stop .corner { width: auto; margin: 0; padding: 0 0 20px 44px; font-size: calc(32 * var(--px)); font-weight: 700; line-height: 1.1; text-align: left; }
+.large #stop-body .aboard { margin: 8px 0 0; font-size: calc(32 * var(--px)); }
+.large .road-down .end { padding-left: 104px; font-size: calc(28 * var(--px)); }
+.large .road-down li { display: block; min-height: calc(104 * var(--px)); padding: 20px var(--gap) 12px 104px; font-size: calc(28 * var(--px)); line-height: 1.05; }
+.large .road-down .to { display: block; }
+.large .road-down li small { display: inline; font-size: calc(26 * var(--px)); }
+.large .road-down li strong { font-size: calc(26 * var(--px)); }
+.large .road-down li strong:not(:empty) { margin-right: 10px; }
+.large .both { flex-direction: column; }
+.large .both .btn.go { min-height: calc(64 * var(--px)); font-size: calc(28 * var(--px)); }
+.large :is(#stop-sheet, .kind) b { font-size: calc(32 * var(--px)); }
+.large :is(#stop-sheet, .kind) small { font-size: calc(26 * var(--px)); }
+.large .field { min-height: calc(64 * var(--px)); font-size: calc(28 * var(--px)); }
+.large #stop-box > svg { top: calc(8px + 32 * var(--px) - 11px); }
+.large .serves, .large .tick { font-size: calc(28 * var(--px)); }
+.large .serves { flex-wrap: wrap; }
+.large .serves .soon { margin-left: 0; }
+.large .plates { gap: 8px; margin-top: 10px; }

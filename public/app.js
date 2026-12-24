@@ -1,10 +1,13 @@
 import { addSheet } from './add.js';
+import { kindSheet, stopSheet } from './add-stop.js';
 import { countApp, countLanding, send, tally } from './count.js';
 import { accessLists } from './devices.js';
 import './landing.js';
 import { across, draw } from './line.js';
 import { age, delayAfter } from './refresh.js';
 import { fillArt, routeBlock, routeScreen } from './screens.js';
+import { stopBlock, stopScreen } from './stop-screens.js';
+import { stopView, unanswered } from './stops.js';
 import { clock, coming, LAST_KNOWN_AFTER, lead, untimed } from './trains.js';
 import { count, notices } from './words.js';
 
@@ -25,6 +28,10 @@ const MESSAGES = {
   no_way: 'No way between those two stations was found.',
   long_name: 'Use a shorter name.',
   too_many_routes: 'Delete a route before saving another.',
+  unknown_stop: 'Metro no longer lists this stop. Find another one.',
+  unknown_bus: 'Metro no longer lists one of these buses at this stop. Find the stop again.',
+  bad_name: 'Give the stop a name of up to 18 characters.',
+  too_many_stops: 'Remove a bus stop before saving another.',
   cancelled: 'Sign-in was cancelled.',
   signed_out: 'This device was signed out.',
 };
@@ -50,6 +57,12 @@ let board = new Map();
 let live = null;
 /** Why the last read failed, or null. */
 let trouble = null;
+let stops = [];
+/**
+ * The bus part of the last answer, which fails apart from the trains: when Metro made its live times, null without
+ * any; why the newest ones could not be read; whether the saved stops are known, and when they were last asked for.
+ */
+let bus = { readAt: null, unread: null, known: false, asked: 0 };
 let stationsLoaded = false;
 let signedIn = false;
 // Outlasts each sign-in check: leaving the app to copy the code must not take the form away.
@@ -66,24 +79,36 @@ function say(error) {
   tell();
 }
 
+/** Whether the screen shows buses and no trains. */
+const onlyBuses = () => screen?.name === 'stop' || (!routes.length && stops.length > 0);
+/**
+ * When the times on the screen were made, and what stopped the reads of them. A stop says itself what is wrong
+ * with the bus times, so for buses alone that leaves a phone with no signal.
+ */
+const shownTimes = () =>
+  onlyBuses() ? { at: bus.readAt, stopped: trouble === 'offline' || !bus.known ? trouble : null } : { at: readAt, stopped: trouble };
+
 /** The one notice at the top: what the person's last step led to, else why the times are old. */
 function tell() {
   const now = Date.now();
-  const gone = readAt !== null && now - readAt > LAST_KNOWN_AFTER;
-  const last = readAt !== null && ` Last updated ${clock(readAt, true)}.`;
+  const { at, stopped } = shownTimes();
+  const gone = at !== null && now - at > LAST_KNOWN_AFTER && !(onlyBuses() && bus.unread && !stopped);
+  const last = at !== null && ` Last updated ${clock(at, true)}.`;
+  // With buses on the page, "Metro's data" would be said of times that may still be good.
+  const trains = stopped === 'unavailable' && stops.length > 0 && 'Metro’s train times are not answering';
   let [cause, since] = ['', ''];
   if (told) cause = explain(told);
-  else if (trouble && (!last || !(trouble in CAUSES))) cause = explain(trouble);
-  else if (trouble && gone) {
-    cause = CAUSES[trouble];
-    since = ` for ${count(Math.floor((now - readAt) / 60_000), 'minute')}. Showing the last known times.`;
-  } else if (trouble) [cause, since] = [`${CAUSES[trouble]}.`, last];
+  else if (stopped && (!last || !(stopped in CAUSES))) cause = trains ? `${trains}. The page will try again.` : explain(stopped);
+  else if (stopped && gone) {
+    cause = trains || CAUSES[stopped];
+    since = ` for ${count(Math.floor((now - at) / 60_000), 'minute')}. Showing the last known times.`;
+  } else if (stopped) [cause, since] = [`${trains || CAUSES[stopped]}.`, last];
   else if (gone) since = `Showing the last known times.${last}`;
   // Only the cause is announced, so a screen reader is not told each minute how long it has been.
   if ($('cause').textContent !== cause) $('cause').textContent = cause;
   $('since').textContent = since;
   $('message').classList.toggle('aloud', !cause && !since);
-  $('message').classList.toggle('signal', !told && trouble === 'offline');
+  $('message').classList.toggle('signal', !told && stopped === 'offline');
   // The part last used may be hidden by now.
   const [top, ...rest] = landing.querySelectorAll('.lp-note');
   const place = answers.closest('[hidden]') ? top : answers;
@@ -109,7 +134,7 @@ async function api(path, method = 'GET', body) {
   }
   const data = await response.json().catch(() => ({}));
   if (response.status === 401) showSignIn(true);
-  if (!response.ok) throw new Error(data.error ?? (read ? 'unavailable' : 'unanswered'));
+  if (!response.ok) throw Object.assign(new Error(data.error ?? (read ? 'unavailable' : 'unanswered')), { data });
   return data;
 }
 
@@ -127,13 +152,16 @@ function leave(shown) {
   routes = [];
   board = new Map();
   live = null;
+  stops = [];
+  bus = { readAt: null, unread: null, known: false, asked: 0 };
   trouble = null;
   routesKnown = false;
   blocks.clear();
   $('route-list').replaceChildren();
   $('live-body').replaceChildren();
+  $('stop-body').replaceChildren();
   screen = null;
-  if ($('add').open) sheet.close();
+  for (const open of [sheet, kinds, stopFinder]) open.close();
   access.clear();
   reveal(shown);
 }
@@ -155,6 +183,7 @@ function showSignIn(hasPasskey) {
 
 const blocks = new Map();
 const openRoute = routeScreen();
+const openStop = stopScreen();
 let screen = null;
 /** Until the saved routes are read, an empty list does not say there are none. */
 let routesKnown = false;
@@ -163,6 +192,8 @@ let routesKnown = false;
 function address() {
   const [, id, back] = /^#route-(\d+)(-back)?$/.exec(location.hash) ?? [];
   if (id) return { name: 'live', id: Number(id), turned: Boolean(back) };
+  const [, stop] = /^#stop-(\d+)$/.exec(location.hash) ?? [];
+  if (stop) return { name: 'stop', id: stop };
   return { name: location.hash === '#settings' ? 'settings' : 'routes' };
 }
 
@@ -193,13 +224,25 @@ function view(route, { at = readAt, since = base, turned = false, waiting = fals
 /** A saved route with nothing read about it still shows, opens and can be deleted. */
 const unread = ({ id, name, fromName, toName }) => ({ id, name, from: fromName, to: toName, legs: [], endsLine: false, trains: null });
 
+/** A saved bus stop as the screens need it at this moment. */
+const busView = (stop, shown) =>
+  stopView(stop, { readAt: bus.readAt, unread: bus.unread, offline: trouble === 'offline', now: Date.now(), shown });
+
+/** What is saved, in the order it was. A stop stands after the last route that was there before it. */
+const saved = () =>
+  [
+    ...routes.map((route) => ({ id: route.id, at: route.id, make: routeBlock })),
+    ...stops.map((stop) => ({ id: stop.stop, at: stop.after + 0.5, make: stopBlock })),
+  ].sort((a, b) => a.at - b.at);
+
 function paintRoutes() {
   const shape = large();
   const width = $('route-list').clientWidth;
-  for (const [id, block] of blocks) if (block.large !== shape || !routes.some((route) => route.id === id)) blocks.delete(id);
-  const nodes = routes.map((saved) => {
-    let block = blocks.get(saved.id);
-    if (!block) blocks.set(saved.id, (block = { ...routeBlock(shape), large: shape }));
+  const all = saved();
+  for (const [id, block] of blocks) if (block.large !== shape || !all.some((one) => one.id === id)) blocks.delete(id);
+  const nodes = all.map(({ id, make }) => {
+    let block = blocks.get(id);
+    if (!block) blocks.set(id, (block = { ...make(shape), large: shape }));
     return block.node;
   });
   const list = $('route-list');
@@ -210,8 +253,14 @@ function paintRoutes() {
     block.trains = now.trains;
     block.show(now, width);
   }
-  $('empty').hidden = routes.length > 0 || !routesKnown;
-  $('add-open').hidden = !routes.length || !stationsLoaded;
+  for (const stop of stops) {
+    const block = blocks.get(stop.stop);
+    const now = busView(stop, block.live);
+    block.live = now.live;
+    block.show(now, width);
+  }
+  $('empty').hidden = all.length > 0 || !routesKnown || !bus.known;
+  $('add-open').hidden = !all.length || !stationsLoaded;
   $('add-first').hidden = !stationsLoaded;
   if (!$('empty').hidden) fillArt($('empty').querySelector('.art'), width || $('empty').clientWidth);
 }
@@ -239,12 +288,24 @@ function paintLive() {
   openRoute.show(now);
 }
 
+function paintStop() {
+  const stop = stops.find((one) => one.stop === screen.id);
+  if (!openStop.node.isConnected) $('stop-body').replaceChildren(openStop.node);
+  const now = busView(stop, openStop.id === stop.stop ? openStop.live : []);
+  Object.assign(openStop, { id: stop.stop, live: now.live });
+  $('stop').querySelector('h1').textContent = stop.name;
+  $('stop-change').hidden = !stop.listed;
+  $('stop-another').hidden = stop.listed;
+  openStop.show(now, large());
+}
+
 const EXAMPLE = { legs: [{ lines: ['RD'], stops: Array(7).fill('') }], trains: [{ id: 'example', minutes: 5 }] };
 function paint() {
   if (!$('closed').hidden) draw($('closed-line'), across(EXAMPLE, $('closed').clientWidth));
   if (!signedIn || !screen) return;
   if (screen.name === 'routes') paintRoutes();
   if (screen.name === 'live') paintLive();
+  if (screen.name === 'stop') paintStop();
   tell();
   showAge();
 }
@@ -254,13 +315,16 @@ let scrolled = 0;
 function go(moved = true) {
   if (!signedIn) return;
   let next = address();
-  if (next.name === 'live' && !routes.some(({ id }) => id === next.id)) {
-    // Before the first read the route may still turn out to exist.
-    if (routesKnown) history.replaceState(null, '', '#routes');
+  const missing =
+    next.name === 'live' ? !routes.some(({ id }) => id === next.id) : next.name === 'stop' && !stops.some(({ stop }) => stop === next.id);
+  if (missing) {
+    // Before the first read the route or stop may still turn out to exist.
+    if (next.name === 'live' ? routesKnown : bus.known) history.replaceState(null, '', '#routes');
     next = { name: 'routes' };
   }
   if (screen?.name === 'routes') scrolled = window.scrollY;
-  if (screen?.name !== next.name) tally('screen_opened', next.name);
+  // The counts are a fixed list, and hold nothing of a bus stop.
+  if (screen?.name !== next.name && next.name !== 'stop') tally('screen_opened', next.name);
   screen = next;
   for (const section of $('app').querySelectorAll('.screen')) section.hidden = section.id !== next.name;
   const section = $(next.name);
@@ -272,16 +336,19 @@ function go(moved = true) {
   section.querySelector('h1').focus({ preventScroll: true });
 }
 
-/** The open route has its own times, and Settings its lists, which the last read may not hold. */
+/** The open route has its own times, and Settings its lists, which the last read may not hold. An open route's reads leave out the buses. */
 const needsRead = () =>
-  screen?.name === 'settings' || (screen?.name === 'live' && !(live?.id === screen.id && live.turned === screen.turned));
+  screen?.name === 'settings' ||
+  (screen?.name === 'live' ? !(live?.id === screen.id && live.turned === screen.turned) : Date.now() - bus.asked > delayAfter(0));
 
 function showAge() {
   const now = Date.now();
-  const words = readAt === null ? '' : `Updated ${age(Math.floor((now - readAt) / 1000))} ago`;
+  const { at, stopped } = shownTimes();
+  const words = at === null ? '' : `Updated ${age(Math.floor((now - at) / 1000))} ago`;
   // Once the times are old, the notice above says since when.
-  $('age').textContent = trouble || !routes.length || now - readAt > LAST_KNOWN_AFTER ? '' : words;
-  openRoute.age.textContent = words;
+  const old = stopped || (onlyBuses() && bus.unread) || now - at > LAST_KNOWN_AFTER;
+  $('age').textContent = old || !(routes.length || stops.length) ? '' : words;
+  openRoute.age.textContent = openStop.age.textContent = words;
 }
 
 async function loadStations() {
@@ -289,11 +356,23 @@ async function loadStations() {
   stationsLoaded = true;
 }
 
+/** The address may name a stop that was not known until now, or one that is gone. */
+function follow() {
+  if ((address().name === 'stop') !== (screen.name === 'stop') || (screen.name === 'stop' && !stops.some(({ stop }) => stop === screen.id))) go(false);
+}
+/** Takes the bus part of an answer, which also comes with a failed read of the trains. */
+function takeBuses({ stops: all, ageSeconds, unread }) {
+  stops = all;
+  bus = { ...bus, readAt: ageSeconds === null ? null : Date.now() - ageSeconds * 1000, unread, known: true };
+  follow();
+}
+
 async function refresh() {
   clearTimeout(timer);
   if (!signedIn || document.visibilityState !== 'visible') return;
   const mine = ++reads;
   const stands = () => signedIn && mine === reads;
+  let buses = false;
   try {
     const saved = await api('routes');
     if (!stands()) return;
@@ -307,8 +386,13 @@ async function refresh() {
       if (!stands()) return;
       access.show(lists);
     }
-    if (!stationsLoaded) await loadStations();
+    // Only adding needs the stations, so without them the times still show.
+    let stations = null;
+    if (!stationsLoaded) await loadStations().catch((error) => (stations = error));
+    if (stations?.message === 'offline') throw stations;
     const { name, id, turned } = screen;
+    buses = name !== 'live';
+    if (buses) bus.asked = Date.now();
     const answer = await api(name === 'live' ? `board?live=${id}${turned ? '&turned' : ''}` : 'board');
     // A page signed out while this was in flight must not repaint or reschedule.
     if (!stands()) return;
@@ -320,10 +404,14 @@ async function refresh() {
     told = null;
     send();
     failures = 0;
+    if (answer.buses) takeBuses(answer.buses);
+    if (stations && !routes.length && !stops.length) throw stations;
   } catch (error) {
     if (!stands()) return;
     if (!failures++) tally('times_failed', error.message);
     trouble = error.message;
+    if (error.data?.buses) takeBuses(error.data.buses);
+    else if (buses && trouble !== 'offline') bus.unread = 'unanswered';
   }
   paint();
   if (document.visibilityState === 'visible') {
@@ -381,6 +469,38 @@ const sheet = addSheet({
   // The page shows and reads out the route just saved; its times follow.
   saved: ({ from, to }) => blocks.get(routes.find((route) => route.from === from && route.to === to)?.id)?.node.querySelector('a').focus(),
 });
+
+/** Takes the saved stops as the server now has them. What was read of a stop holds while its buses are the same. */
+function keepStops(records, side) {
+  stops = records.map((record) => {
+    const before = stops.find(({ stop }) => stop === record.stop);
+    if (before && before.buses.join() === record.buses.join()) return { ...before, ...record };
+    const { corner = null, direction = null } = side?.stop === record.stop ? side : (before ?? {});
+    return unanswered({ corner, direction, ...record });
+  });
+  bus.known = true;
+}
+const stopFinder = stopSheet({
+  api,
+  explain,
+  known: (id) => stops.find(({ stop }) => stop === id),
+  save: async (stop, side) => {
+    keepStops((await api('bus/saved', 'POST', stop)).stops, side);
+    follow();
+    paint();
+    refresh();
+  },
+  saved(stop, changed) {
+    if (changed) return;
+    if (screen.name !== 'routes') {
+      history.replaceState(null, '', '#routes');
+      go();
+    }
+    blocks.get(stop)?.node.querySelector('a').focus();
+  },
+});
+const kinds = kindSheet({ route: () => sheet.open(), stop: () => stopFinder.open() });
+
 /** Asks the server to end a sign-in or a passkey, and shows what is left. */
 async function end(what) {
   await attempt(async () => {
@@ -401,7 +521,18 @@ const access = accessLists({
 
 $('add-open').onclick = $('add-first').onclick = () => {
   tally('screen_opened', 'add');
-  sheet.open();
+  kinds.open();
+};
+$('stop-change').onclick = () => stopFinder.change(screen.id);
+$('stop-another').onclick = () => stopFinder.open();
+$('stop-remove').onclick = async () => {
+  await attempt(async () => {
+    keepStops((await api(`bus/saved/${screen.id}`, 'DELETE')).stops);
+    history.replaceState(null, '', '#routes');
+    go();
+    await refresh();
+  });
+  if (told) $('message').scrollIntoView({ block: 'nearest' });
 };
 
 $('turn').onclick = () => {

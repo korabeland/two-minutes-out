@@ -1,7 +1,7 @@
 // The words of a route: its line, its delays, and the sentence a screen reader says.
 import { LINES } from './line.js';
 
-const list = (words, last = 'and') =>
+export const list = (words, last = 'and') =>
   words.length < 2 ? (words[0] ?? '') : `${words.slice(0, -1).join(', ')} ${last} ${words.at(-1)}`;
 export const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -55,7 +55,7 @@ const minutes = (lead) => {
   return then.length ? `${first}, then ${list(then)} ${then.at(-1) === '1' ? 'minute' : 'minutes'}` : first;
 };
 
-const aloud = (words) => words.replace(/\bAve?\b\.?/g, 'Avenue').replace(/\bSq\b\.?/g, 'Square').replace(/\bRd\b\.?/g, 'Road');
+export const aloud = (words) => words.replace(/\bAve?\b\.?/g, 'Avenue').replace(/\bSq\b\.?/g, 'Square').replace(/\bRd\b\.?/g, 'Road');
 
 /** A route in one sentence: line, minutes, stations. */
 export function spoken({ route, lead, next, notices: { slow } }) {

@@ -24,7 +24,12 @@
 .line-map .train { transition: transform 0.6s cubic-bezier(0.3, 0.7, 0.3, 1); }
 .line-map .train rect { fill: var(--line-ink); stroke: var(--line-paper); stroke-width: 2.5; }
 .line-map .train path { stroke: var(--line-paper); stroke-width: 2.4; stroke-linecap: round; }
-.line-map :is(.hollow .train, .train.hollow) rect { fill: var(--line-paper); stroke: var(--line-ink-2); stroke-width: 2; stroke-dasharray: 4 3; }
+.line-map .train.bus rect { fill: var(--line-paper); stroke: none; }
+.line-map .train.bus rect + rect { stroke: var(--line-ink); stroke-width: 2.6; }
+.line-map .train.bus text { fill: var(--line-ink); font-weight: 800; text-anchor: middle; }
+.line-map .hollow .train.bus rect + rect { stroke: var(--line-ink-2); stroke-width: 2; stroke-dasharray: 4 3; }
+.line-map .hollow .train.bus text { fill: var(--line-ink-2); }
+.line-map :is(.hollow .train, .train.hollow):not(.bus) rect { fill: var(--line-paper); stroke: var(--line-ink-2); stroke-width: 2; stroke-dasharray: 4 3; }
 .line-map :is(.hollow .train, .train.hollow) path { stroke: var(--line-ink-2); }
 @media (prefers-reduced-motion: reduce) {
   .line-map .train { transition: none; }

@@ -1,6 +1,6 @@
 # Two Minutes Out
 
-A private web app for one person on Cloudflare's free Workers plan. It saves Metrorail routes and shows the next trains, rail delays and elevator outages for each. Its server also saves Metrobus stops and answers with their bus times; the page does not show them yet.
+A private web app for one person on Cloudflare's free Workers plan. It saves Metrorail routes and shows the next trains, rail delays and elevator outages for each. It also saves Metrobus stops and shows the next buses at each.
 
 ## Build, test, publish
 
@@ -69,14 +69,17 @@ To shut out a lost phone, open Settings on another signed-in device and remove t
 
 - `src/store.ts`: the one Durable Object, with sign-in, sessions, saved routes and bus stops, and the kept station, travel, stop list and timetable answers.
 - `src/board.ts`, `src/routes.ts`: what each saved route shows. `src/live.ts`: where the trains of the open route are.
-- `src/buses.ts`, `src/bus-names.ts`: what each saved bus stop shows, the stop list for search and its tidied names.
+- `src/buses.ts`, `src/bus-names.ts`: what each saved bus stop shows, what the sides of a corner have, the stop list for search and its tidied names. Trains and buses fail apart: an answer about trains that could not be read still carries the buses.
 - `page/`, `public/`: the page. It holds no data.
 - `src/count.ts`, `page/count.js`: the anonymous counts. The server passes on only the events and values it lists.
-- `public/line.js` with `public/line.css`: the route line, the app's one custom drawing. It takes data and knows nothing of the page, so other pages can draw with it. Every bend is 45 degrees.
+- `public/line.js` with `public/line.css`: the route line and the road of a bus stop, the app's one custom drawing. It takes data and knows nothing of the page, so other pages can draw with it. Every bend is 45 degrees.
 - `public/landing.js` with `public/landing.css`: the page for anyone not signed in, with its map behind the words. Its times are samples and it asks the server for nothing. The empty frame under “No ads” is the one drawing with square corners instead of 45-degree bends. `public/app.js` shows it and runs its buttons.
 - `public/atkinson-next.woff2`: the landing page's typeface, Atkinson Hyperlegible Next, cut down to the characters it needs. Its license lies beside it. The app's own screens use the phone's typeface.
 - `public/words.js`, `public/trains.js`: what a route says, also to a screen reader, and how its minutes fall between reads. `public/screens.js`, `public/add.js` and `public/app.js` put them on the page.
+- `public/stops.js`: what a saved bus stop says at one moment, also to a screen reader. `public/stop-screens.js` puts it in the list and on the stop's own screen.
+- `public/add-stop.js`: the sheet that asks what to add, and the one that finds a bus stop, saves it and changes its buses. `public/find.js` is its search: which corners match the words typed.
 - `public/devices.js`: the devices and passkeys in Settings, and what removing a passkey will do.
-- Station search is Basecoat's combobox. `scripts/build.mjs` copies it into `public/vendor/`.
+- Station search and stop search are Basecoat's combobox. `scripts/build.mjs` copies it into `public/vendor/`. Basecoat's stylesheet has short class names of its own, such as `badge`, so look there before naming a new class.
 - A new file in `public/` that the page needs also goes in the list in `public/sw.js`, or the page does not open without a signal.
 - `test/fixtures/`: made-up replies in the formats of WMATA's feeds, used by every test. `test/trips.ts` makes up the train positions. The bus replies are in `test/bus-data.ts`, because their times follow the clock.
+- `test/recorded-worker.ts`: the app on those replies. Its `/made-up` address chooses what stops answering, for example `/made-up?down=bus-gtfsrt`, and is not in the published app.

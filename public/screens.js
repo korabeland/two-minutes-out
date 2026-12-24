@@ -10,8 +10,8 @@ export function element(tag, className, ...children) {
   node.append(...children);
   return node;
 }
-const drawing = () => document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-function icon(name) {
+export const drawing = () => document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+export function icon(name) {
   const svg = drawing();
   const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
   use.setAttribute('href', `#i-${name}`);
@@ -44,7 +44,7 @@ function lineName() {
   };
 }
 
-function bigNumber() {
+export function bigNumber() {
   const node = element('div', 'lead');
   return {
     node,
@@ -58,15 +58,15 @@ function bigNumber() {
         element(
           'span',
           'rest',
-          element('span', 'unit', lead.unit),
-          ...(lead.then.length ? [element('span', 'then', `then ${lead.then.join(', ')}`)] : []),
+          ...(lead.unit ? [element('span', 'unit', lead.unit)] : []),
+          ...(lead.then.length ? [element('span', lead.then.at(-1) === 'now' ? 'then bare' : 'then', `then ${lead.then.join(', ')}`)] : []),
         ),
       );
     },
   };
 }
 
-const note = (className, name, words) => element('p', `note ${className}`, ...(name ? [icon(name)] : []), element('span', '', words));
+export const note = (className, name, words) => element('p', `note ${className}`, ...(name ? [icon(name)] : []), element('span', '', words));
 
 /** Why there is no number, in words that claim no more than what was read. */
 function without({ route, waiting }) {

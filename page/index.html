@@ -24,6 +24,9 @@
     <symbol id="i-close" viewBox="0 0 22 22"><path d="M5 5l12 12M17 5L5 17"/></symbol>
     <symbol id="i-slow" viewBox="0 0 20 20"><path class="full" d="M10 2.2 18.6 17a1 1 0 0 1-.9 1.5H2.3A1 1 0 0 1 1.4 17z"/><path class="cut" d="M10 7.4v5M10 15.4v.01"/></symbol>
     <symbol id="i-signal" viewBox="0 0 20 20"><path d="M2.5 8a11 11 0 0 1 15 0M5.3 11.2a7 7 0 0 1 9.4 0M10 15v.01"/><path class="gap" d="M3 3l14 14"/><path d="M3 3l14 14"/></symbol>
+    <symbol id="i-search" viewBox="0 0 22 22"><path d="M9.5 3a6.5 6.5 0 1 0 .01 0M14.2 14.2L19 19"/></symbol>
+    <symbol id="i-way" viewBox="0 0 40 40"><path d="M20 2a18 18 0 1 0 .01 0M20 30V11M12.5 18l7.5-7.5 7.5 7.5"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 40 40"><path d="M2 20h7M31 20h7M9 12a3 3 0 0 1 3-3h16a3 3 0 0 1 3 3v16a3 3 0 0 1-3 3H12a3 3 0 0 1-3-3z"/></symbol>
   </svg>
 
   <div id="landing" class="lp" hidden>
@@ -143,15 +146,15 @@
         <header>
           <h1 tabindex="-1">Routes</h1>
           <a class="round" href="#settings" aria-label="Settings"><svg><use href="#i-settings"/></svg></a>
-          <button class="round" id="add-open" type="button" aria-label="Add a route" hidden><svg><use href="#i-add"/></svg></button>
+          <button class="round" id="add-open" type="button" aria-label="Add a route or a bus stop" hidden><svg><use href="#i-add"/></svg></button>
         </header>
         <p id="age" class="fine"></p>
         <ul id="route-list"></ul>
         <div id="empty" hidden>
           <div class="art"><svg></svg><span class="on">Get on</span><span class="off">Get off</span></div>
           <h2>Save your first route</h2>
-          <p>Pick where you get on and where you get off. The line draws itself.</p>
-          <button class="btn go" id="add-first" type="button" hidden>Add a route</button>
+          <p>Pick where you get on and where you get off, and the line draws itself. Or save a bus stop.</p>
+          <button class="btn go" id="add-first" type="button" hidden>Add a route or a bus stop</button>
         </div>
       </section>
 
@@ -163,6 +166,19 @@
         </header>
         <div id="live-body"></div>
         <button class="btn go line" id="delete" type="button">Delete route</button>
+      </section>
+
+      <section id="stop" class="screen" hidden>
+        <header class="bar">
+          <a class="round" href="#routes" aria-label="Back to routes"><svg><use href="#i-back"/></svg></a>
+          <h1 tabindex="-1"></h1>
+        </header>
+        <div id="stop-body"></div>
+        <div class="both">
+          <button class="btn go line" id="stop-change" type="button">Change buses</button>
+          <button class="btn go line" id="stop-another" type="button" hidden>Find another stop</button>
+          <button class="btn go line" id="stop-remove" type="button">Remove stop</button>
+        </div>
       </section>
 
       <section id="settings" class="screen" hidden>
@@ -220,6 +236,57 @@
       </div>
       <p id="add-takes" class="fine" aria-live="polite"></p>
       <button class="btn go">Save route</button>
+    </form>
+  </dialog>
+
+  <dialog id="kind" class="low" aria-labelledby="kind-title">
+    <header class="bar">
+      <button class="round" id="kind-close" type="button" aria-label="Cancel"><svg><use href="#i-close"/></svg></button>
+      <h2 id="kind-title">Add</h2>
+    </header>
+    <button class="kind" id="kind-route" type="button"><svg></svg><span><b>A train route</b> <small>Where you get on and off</small></span></button>
+    <button class="kind" id="kind-stop" type="button"><svg></svg><span><b>A bus stop</b> <small>The buses that come to one stop</small></span></button>
+  </dialog>
+
+  <dialog id="stop-sheet" aria-labelledby="stop-title">
+    <form id="stop-form" novalidate>
+      <header class="bar">
+        <button class="round" id="stop-back" type="button" aria-label="Back"><svg><use href="#i-back"/></svg></button>
+        <h2 id="stop-title" tabindex="-1"></h2>
+        <button class="round" id="stop-close" type="button" aria-label="Cancel"><svg><use href="#i-close"/></svg></button>
+      </header>
+      <p id="stop-message" class="note slow" role="alert" hidden></p>
+      <p id="stop-status" class="fine" role="status"></p>
+      <div id="stop-find">
+        <div class="combobox" id="stop-box" data-auto-highlight="true" data-filter="manual">
+          <svg aria-hidden="true"><use href="#i-search"/></svg>
+          <input type="text" class="field" id="stop-search" role="combobox" aria-label="Corner, bus or stop number" placeholder="Corner, bus or stop number" autocomplete="off" autocorrect="off" spellcheck="false" aria-autocomplete="list" aria-expanded="false" aria-controls="stop-list">
+          <p id="stop-count" class="fine" role="status"></p>
+          <div id="stop-popover" data-popover aria-hidden="true"><div role="listbox" id="stop-list" aria-label="Corners" aria-orientation="vertical"></div></div>
+          <input type="hidden" value="">
+        </div>
+        <div id="stop-hints">
+          <p>A corner, like 14 and Park.</p>
+          <p>A bus, like D50.</p>
+          <p>Or the 7-digit number on the bus stop sign.</p>
+        </div>
+      </div>
+      <div id="stop-side">
+        <p id="stop-ask" class="fine"></p>
+        <p id="stop-late" class="fine">Live times are not available now.</p>
+        <ul id="stop-sides"></ul>
+      </div>
+      <div id="stop-buses">
+        <div id="stop-choice">
+          <p id="stop-only"></p>
+          <fieldset><legend id="stop-which" class="fine"></legend><div id="stop-ticks"></div></fieldset>
+          <div id="stop-facts"></div>
+          <label class="fine" for="stop-name">Name</label>
+          <input type="text" class="field" id="stop-name" maxlength="18" autocomplete="off">
+        </div>
+      </div>
+      <button class="btn go line" id="stop-again" type="button" hidden></button>
+      <button class="btn go" id="stop-save">Save stop</button>
     </form>
   </dialog>
 

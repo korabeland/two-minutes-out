@@ -5,7 +5,7 @@ export const LAST_KNOWN_AFTER = 5 * 60_000;
 
 const MINUTE = 60_000;
 /** Two reads may put the same train this far apart. */
-const SAME = 90_000;
+export const SAME = 90_000;
 
 const due = ({ min }, readAt) => {
   if (min === 'BRD' || min === 'ARR') return readAt;
