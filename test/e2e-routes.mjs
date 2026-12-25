@@ -5,12 +5,12 @@
 // largest text, colors and labels pass an accessibility check, and trains do not glide for a person who asked for less
 // motion. From the ask to end a lost phone's sign-in: another device signs the phone out, removes its passkey so that it
 // cannot come back, and stays signed in itself. From the iPhone app's plan: its sign-in page asks for the passkey and
-// sends a code to the app alone, and Settings lists the app and ends its sign-in. From the approved landing page: whoever is not signed in gets it, ready
-// for a first passkey or an earlier one, whoever is signed in never sees it, its trains keep up with the reader, or stand
-// still for a person who asked for less motion, and a button answers where it was pressed. From the ask that the landing
-// page say the app shows buses: it draws a saved bus stop's road with its buses. From the ask for analytics: each listed
-// count arrives, once for what happens once, holding nothing of a trip; a person who asked not to be tracked is not
-// counted; and the app works while PostHog does not answer.
+// sends a code to the app alone, and Settings lists the app and ends its sign-in. From the approved landing page:
+// whoever is not signed in gets it, ready for a first passkey or an earlier one, whoever is signed in never sees it,
+// its trains keep up with the reader, or stand still for a person who asked for less motion, and a button answers where
+// it was pressed. From the ask that the landing page say the app shows buses: it draws a saved bus stop's road with its
+// buses. From the ask for analytics: each listed count arrives, once for what happens once, holding nothing of a trip;
+// a person who asked not to be tracked is not counted; and the app works while PostHog does not answer.
 // Runs the Worker locally on made-up test responses, in Chrome with a virtual passkey device, and a stand-in
 // for PostHog that takes each request and never answers it. Shared helpers are in test/e2e-support.mjs.
 // Set E2E_SHOTS to a folder to keep screenshots.
