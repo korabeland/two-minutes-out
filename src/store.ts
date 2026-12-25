@@ -38,24 +38,28 @@ const RENEW_AFTER = 60 * 60 * 1000;
 const CHALLENGE_LIFE = 5 * 60 * 1000;
 const MAX_CHALLENGES = 50;
 const COOKIE = '__Host-session';
+/** How long the iPhone app has to trade the code its sign-in page got. */
+const APP_CODE_LIFE = 60 * 1000;
+/** Where a code for the iPhone app is sent, and the only place: no request can name another. */
+const APP_ADDRESS = 'com.korabeland.two-minutes-out://signed-in';
 
 const hash = async (value: string) =>
   [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)))]
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
 
-/** 32 random bytes, in characters that need no change in an address. */
-const newSecret = () =>
-  btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
-    .replaceAll('+', '-')
-    .replaceAll('/', '_')
-    .replace('=', '');
+/** Bytes in characters that need no change in an address. */
+const base64url = (bytes: Uint8Array) =>
+  btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
 
-/** What a browser says it runs on. Only this is kept: no address, no version. */
+const newSecret = () => base64url(crypto.getRandomValues(new Uint8Array(32)));
+
+/** What a browser says it runs on, or that it is the iPhone app. Only this is kept: no address, no version. */
 const deviceOf = (request: Request): string => {
   const agent = request.headers.get('user-agent') ?? '';
   // An iPad's browser calls itself a Mac unless told otherwise.
   const known: [RegExp, string][] = [
+    [/^iPhone app/, 'iPhone app'],
     [/iPhone/, 'iPhone'],
     [/iPad/, 'iPad'],
     [/Android/, 'Android device'],
@@ -122,6 +126,8 @@ export class Store extends DurableObject<Env> {
         after_route INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS friend_link (hash TEXT PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS passkey_uses (passkey TEXT PRIMARY KEY, device TEXT NOT NULL, at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS app_codes (hash TEXT PRIMARY KEY, challenge TEXT NOT NULL, passkey TEXT NOT NULL,
+        expires INTEGER NOT NULL);
     `);
     // Tables made by earlier versions lack these. A version gone back to must still be able to write to them, so
     // each may be empty, and `passkeys`, which earlier versions fill without naming its columns, never grows.
@@ -168,6 +174,10 @@ export class Store extends DurableObject<Env> {
         return this.loginOptions(url, now);
       case 'POST /api/auth/login/verify':
         return this.loginVerify(url, body, deviceOf(request), now);
+      case 'POST /api/auth/iphone/code':
+        return this.appCode(url, body, now);
+      case 'POST /api/auth/iphone/session':
+        return this.appSession(body, deviceOf(request), now);
     }
 
     if (!session) return fail('signed_out', 401);
@@ -448,6 +458,42 @@ export class Store extends DurableObject<Env> {
   }
 
   private async loginVerify(url: URL, body: any, device: string, now: number): Promise<Response> {
+    const passkey = await this.checkPasskey(url, body, now);
+    return passkey instanceof Response ? passkey : this.startSession(passkey, device, now);
+  }
+
+  /**
+   * What the iPhone app's sign-in page gets for a passkey: the app's address with a code in it. The code is worth
+   * nothing without the secret that `challenge` was made from (PKCE, RFC 7636), which has never left the app.
+   */
+  private async appCode(url: URL, body: any, now: number): Promise<Response> {
+    if (typeof body.challenge !== 'string' || !/^[\w-]{43}$/.test(body.challenge)) return fail('bad_request', 400);
+    const passkey = await this.checkPasskey(url, body, now);
+    if (passkey instanceof Response) return passkey;
+    const code = newSecret();
+    const id = await hash(code);
+    this.sql.exec('DELETE FROM app_codes WHERE expires <= ?', now);
+    this.sql.exec('INSERT INTO app_codes VALUES (?, ?, ?, ?)', id, body.challenge, passkey, now + APP_CODE_LIFE);
+    return json({ open: `${APP_ADDRESS}?code=${code}` });
+  }
+
+  /** Trades a code for the app's own sign-in. Any try spends the code, so a stolen one allows a single guess. */
+  private async appSession(body: any, device: string, now: number): Promise<Response> {
+    if (typeof body.code !== 'string' || typeof body.verifier !== 'string') return fail('bad_request', 400);
+    const id = await hash(body.code);
+    const made = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body.verifier)));
+    const kept = this.sql
+      .exec<{ challenge: string; passkey: string; expires: number }>(
+        'DELETE FROM app_codes WHERE hash = ? RETURNING challenge, passkey, expires',
+        id,
+      )
+      .toArray()[0];
+    if (!kept || kept.expires <= now || kept.challenge !== base64url(made)) return fail('code_refused', 400);
+    return this.startSession(kept.passkey, device, now);
+  }
+
+  /** The id of the passkey that has just answered a challenge of this server's, or the refusal. */
+  private async checkPasskey(url: URL, body: any, now: number): Promise<string | Response> {
     const response = body.response as AuthenticationResponseJSON | undefined;
     const passkey = this.sql
       .exec<{ public_key: ArrayBuffer; counter: number }>(
@@ -471,7 +517,7 @@ export class Store extends DurableObject<Env> {
     } catch {
       return fail('passkey_refused', 400);
     }
-    return this.startSession(response.id, device, now);
+    return response.id;
   }
 }
 

@@ -4,7 +4,8 @@
 // minutes and stations, delays and old times are told in words and by the line and trains, nothing is cut off at the
 // largest text, colors and labels pass an accessibility check, and trains do not glide for a person who asked for less
 // motion. From the ask to end a lost phone's sign-in: another device signs the phone out, removes its passkey so that it
-// cannot come back, and stays signed in itself. From the approved landing page: whoever is not signed in gets it, ready
+// cannot come back, and stays signed in itself. From the iPhone app's plan: its sign-in page asks for the passkey and
+// sends a code to the app alone, and Settings lists the app and ends its sign-in. From the approved landing page: whoever is not signed in gets it, ready
 // for a first passkey or an earlier one, whoever is signed in never sees it, its trains keep up with the reader, or stand
 // still for a person who asked for less motion, and a button answers where it was pressed. From the ask that the landing
 // page say the app shows buses: it draws a saved bus stop's road with its buses. From the ask for analytics: each listed
@@ -14,6 +15,7 @@
 // for PostHog that takes each request and never answers it. Shared helpers are in test/e2e-support.mjs.
 // Set E2E_SHOTS to a folder to keep screenshots.
 import assert from 'node:assert/strict';
+import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { KEY, CODE, origin, counted, requests, until, visitOf, serve, stop, bodies, IPHONE, IPAD, MAC, device, shot, signIn, sees, route, shows, add, save, soundInAll, untold, told, close, wake } from './e2e-support.mjs';
 
@@ -442,20 +444,49 @@ try {
   await tablet.page.getByRole('button', { name: 'Create passkey' }).click();
   await shows(tablet.page, /Prairie Fields to Basalt Point/);
 
+  // The iPhone app signs in: its page asks for the passkey by itself and sends the code to the app, whatever other
+  // address is asked for. Without the app's half, it offers nothing.
+  await phone.page.goto(`${origin}/iphone`);
+  await sees(phone.page, 'Open the app and sign in there.');
+  assert.equal(await signIn(phone.page).count(), 0);
+  const verifier = randomBytes(32).toString('base64url');
+  const challenge = createHash('sha256').update(verifier).digest('base64url');
+  const page = `${origin}/iphone?challenge=${challenge}&redirect_uri=https://other.example/`;
+  phone.sentTo.length = 0;
+  await phone.page.route('**/api/auth/iphone/code', (request) => request.abort());
+  await phone.page.goto(page);
+  await sees(phone.page, 'No signal. Connect to the internet, then try again.');
+  await soundInAll(phone.page, '27-iphone-app');
+  await phone.page.unroute('**/api/auth/iphone/code');
+  await signIn(phone.page).click();
+  await until(() => phone.sentTo.length, 'the page sent the code somewhere');
+  const [, code] = phone.sentTo.join(' ').match(/^com\.korabeland\.two-minutes-out:\/\/signed-in\?code=([\w-]+)$/);
+  const traded = await fetch(`${origin}/api/auth/iphone/session`, {
+    method: 'POST',
+    headers: { origin, 'content-type': 'application/json', 'user-agent': 'iPhone app' },
+    body: JSON.stringify({ code, verifier }),
+  });
+  const appCookie = traded.headers.get('set-cookie').split(';')[0];
+  const appReads = async () => (await fetch(`${origin}/api/board`, { headers: { cookie: appCookie } })).status;
+  assert.equal(await appReads(), 200);
+  await phone.page.goto(origin);
+
   // The phone is lost while signed in. Being shown again makes a page read at once.
   const faceId = () => signIn(phone.page).first();
-  await phone.page.reload();
   await faceId().click();
   await shows(phone.page, /Prairie Fields to Basalt Point/);
   await tablet.page.getByRole('link', { name: 'Settings' }).click();
   const rows = (list) => tablet.page.locator(`#${list} li > span`).evaluateAll((spans) => spans.map((span) => [...span.children].map((part) => part.textContent)));
-  await tablet.page.locator('#devices li').nth(2).waitFor();
-  assert.deepEqual(await rows('devices'), [['This device', 'iPad'], ['iPhone', 'Last used today'], ['Mac or iPad', 'Last used today']]);
+  await tablet.page.locator('#devices li').nth(3).waitFor();
+  assert.deepEqual(await rows('devices'), [['This device', 'iPad'], ['iPhone', 'Last used today'], ['iPhone app', 'Last used today'], ['Mac or iPad', 'Last used today']]);
   assert.deepEqual(await rows('passkeys'), [['Used on iPhone', 'Last sign-in today.'], ['Used on iPad', 'Last sign-in today. This device uses it.']]);
   await soundInAll(tablet.page, '18-devices');
   await tablet.page.setViewportSize({ width: 320, height: 700 });
   await soundInAll(tablet.page, '18-narrow-devices');
   await tablet.page.setViewportSize({ width: 390, height: 844 });
+  await tablet.page.getByRole('button', { name: 'Sign out iPhone app' }).click();
+  await tablet.page.getByRole('button', { name: 'Sign out iPhone app' }).waitFor({ state: 'detached' });
+  assert.equal(await appReads(), 401, 'the iPhone app signed out from Settings reads no trains');
   await tablet.page.getByRole('button', { name: 'Sign out iPhone' }).click();
   await tablet.page.getByRole('button', { name: 'Sign out iPhone' }).waitFor({ state: 'detached' });
   await wake(phone);

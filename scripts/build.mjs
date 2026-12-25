@@ -26,6 +26,7 @@ const without = (part) =>
     .replace(/ *<!--\/?(owner|friend)-->\n/g, '');
 writeFileSync('public/index.html', without('friend'));
 writeFileSync('public/friend.html', without('owner'));
+writeFileSync('public/iphone.html', read('iphone.html'));
 
 // Counting adds to every first visit, so it is served without comments or spare bytes.
 writeFileSync('public/count.js', transformSync(readFileSync('page/count.js', 'utf8'), { minify: true, format: 'esm' }).code);

@@ -97,7 +97,11 @@ export async function device(userAgent, credential) {
   };
   if (credential) await hold(credential);
   const passkey = async () => (await cdp.send('WebAuthn.getCredentials', { authenticatorId })).credentials[0];
-  return { context, page, passkey, hold };
+  // Every address the page is sent to, whether or not this browser can open it.
+  const sentTo = [];
+  await cdp.send('Page.enable');
+  cdp.on('Page.frameRequestedNavigation', ({ url }) => sentTo.push(url));
+  return { context, page, passkey, hold, sentTo };
 }
 /** Brings a device back to the page, as switching to its tab does, so that it reads at once. */
 export const wake = ({ page }) => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));

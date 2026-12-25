@@ -71,6 +71,11 @@ h2 { margin: calc(26 * var(--px)) 0 calc(4 * var(--px)); font-size: calc(20 * va
 .screen > .btn.go, :is(#empty, #to-home, #relink) > .btn.go { width: calc(100% - 2 * var(--gap)); }
 @media (hover: hover) { .btn.go:hover { opacity: 0.92; } }
 
+/* The page the iPhone app opens to sign in. */
+#for-app p { margin-top: calc(10 * var(--px)); }
+#for-app #note:not(:empty) { color: var(--warn); font-weight: 650; }
+#for-app .btn { margin-top: calc(24 * var(--px)); }
+
 .note { display: flex; gap: 9px; align-items: flex-start; margin: 8px var(--gap) 0; padding: 10px 12px; border-radius: 14px; font-size: calc(15 * var(--px)); font-weight: 600; line-height: 1.3; }
 .note svg { width: calc(20 * var(--px)); height: calc(20 * var(--px)); stroke-width: 2; }
 .note span { min-width: 0; overflow-wrap: break-word; }

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0e1116" media="(prefers-color-scheme: dark)">
+  <title>Sign in to {{name}}</title>
+  <link rel="apple-touch-icon" href="/icon-180.png">
+  <link rel="stylesheet" href="/vendor/basecoat.css">
+  <link rel="stylesheet" href="/line.css">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <i id="ruler" aria-hidden="true"></i>
+  <main>
+    <section id="for-app" class="screen">
+      <header><h1>Sign in to the iPhone app</h1></header>
+      <p id="ask">Use the passkey that opens {{name}} on the web.</p>
+      <p id="note" role="status"></p>
+      <button class="btn go" id="sign-in" type="button">Sign in with Face ID</button>
+    </section>
+  </main>
+  <script src="/vendor/simplewebauthn.js"></script>
+  <script type="module" src="/iphone.js"></script>
+</body>
+</html>

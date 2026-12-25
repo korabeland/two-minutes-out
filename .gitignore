@@ -5,6 +5,7 @@ node_modules/
 public/vendor/
 public/index.html
 public/friend.html
+public/iphone.html
 public/manifest.webmanifest
 public/count.js
 ios/Local.xcconfig
