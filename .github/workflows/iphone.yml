@@ -1,16 +1,25 @@
 name: iPhone app
 
-# Builds the iPhone app and runs its tests in a simulated iPhone, unsigned and
-# with made-up trains. GitHub's standard Mac is free for a public repository.
+# Builds the iPhone app and runs its tests in a simulated iPhone, without an Apple
+# certificate, on a copy of the server with made-up trains. GitHub's standard Mac
+# is free for a public repository.
 #
-# It runs when the app changes. That covers the format of `/api/board` too: the
-# sample of it in `ios/Tests/board.json` is held to the real server by the web
-# checks, so a new format cannot pass those without a change in `ios/`.
+# It runs when the app changes, or the page it signs in on, or those trains. That
+# covers the format of `/api/board` too: the sample of it in `ios/Tests/board.json`
+# is held to the real server by the web checks, so a new format cannot pass those
+# without a change in `ios/`.
 on:
   pull_request:
     paths: &paths
       - ios/**
       - app-name.json
+      - page/iphone.html
+      - public/iphone.js
+      - test/fixtures/**
+      - test/moving-trains.ts
+      - test/recorded-worker.ts
+      - test/recorded.ts
+      - test/trips.ts
       - .github/workflows/iphone.yml
   push:
     branches: [main]
@@ -27,6 +36,15 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Start the server on made-up trains
+        run: |
+          npx wrangler dev test/recorded-worker.ts --var WMATA_API_KEY:any --var SETUP_CODE:LOCAL --var TRAINS:moving > server.log 2>&1 &
+          curl --silent --fail --retry 60 --retry-delay 1 --retry-all-errors --output /dev/null http://localhost:8787 || { cat server.log; exit 1; }
       - name: Start a simulated iPhone
         run: |
           phone=$(xcrun simctl create Check 'iPhone 17')
@@ -50,6 +68,8 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: iphone-result
-          path: iphone.xcresult
+          path: |
+            iphone.xcresult
+            server.log
           if-no-files-found: ignore
           retention-days: 7

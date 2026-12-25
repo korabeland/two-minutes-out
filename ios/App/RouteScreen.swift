@@ -7,6 +7,7 @@ struct RouteScreen: View {
 
   @Environment(Trains.self) private var trains
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.dismiss) private var dismiss
 
   /// The route's own answer, or what the list knew of it until that comes.
   private var reading: Reading? {
@@ -16,10 +17,10 @@ struct RouteScreen: View {
   var body: some View {
     TimelineView(.periodic(from: .now, by: 1)) { timeline in
       if let reading {
-        let moment = Moment(reading, at: timeline.date, failing: trains.isFailing)
+        let moment = Moment(reading, at: timeline.date, failing: trains.failure != nil)
         ScrollView {
           VStack(alignment: .leading, spacing: 0) {
-            if trains.isFailing { Note(words: trouble(reading)).padding(.bottom, 14) }
+            if let failure = trains.failure { Note(words: trouble(failure, reading)).padding(.bottom, 14) }
             if let slow = Notices(reading.route).slow {
               Note(words: "\(slow.title). \(slow.details.joined(separator: " "))", isSlow: true).padding(.bottom, 14)
             }
@@ -49,6 +50,7 @@ struct RouteScreen: View {
     .foregroundStyle(Color.ink)
     .navigationBarTitleDisplayMode(.inline)
     .task(id: scenePhase) { if scenePhase == .active { await trains.follow(id) } }
+    .onChange(of: trains.has(id)) { if !trains.has(id) { dismiss() } }
   }
 }
 

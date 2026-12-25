@@ -20,5 +20,6 @@ SWIFT_TREAT_WARNINGS_AS_ERRORS = YES
 GENERATE_INFOPLIST_FILE = YES
 ENABLE_USER_SCRIPT_SANDBOXING = YES
 CODE_SIGN_STYLE = Automatic
-// A simulated iPhone needs no signature, so nothing there asks for a certificate or the Keychain.
-CODE_SIGNING_ALLOWED[sdk=iphonesimulator*] = NO
+// In a simulated iPhone the app is signed without a certificate, so nothing there asks for one. Without any signature the
+// simulated iPhone would refuse to keep the app's sign-in.
+CODE_SIGN_IDENTITY[sdk=iphonesimulator*] = -

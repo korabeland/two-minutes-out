@@ -104,6 +104,6 @@ struct Age: View {
 }
 
 /// What a failed read means for the times on the screen.
-func trouble(_ reading: Reading?) -> String {
-  "Metro’s data is not answering. " + (reading == nil ? "The app will try again." : "Showing the last known times.")
+func trouble(_ failure: Server.Failure, _ reading: Reading?) -> String {
+  (failure == .noSignal ? "No signal. " : "Metro’s data is not answering. ") + (reading == nil ? "The app will try again." : "Showing the last known times.")
 }

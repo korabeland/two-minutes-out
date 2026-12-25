@@ -33,7 +33,8 @@ extension NextTrain.ContentState {
     let next = index.map { trains[$0].coming }
     (lines, words) = takes(moment.route, next: next?.train)
     line = next?.train.line
-    trip = next?.trip
+    // When Metro's trip times fail, its minutes go on alone. The name is kept, so that the same train is found again after.
+    trip = next?.trip ?? (same == nil ? nil : last?.trip)
     due = next?.due
     here = index.flatMap { trains[$0].minutes == 0 ? (next?.train.min == "BRD" ? "boarding" : "arriving") : nil }
     then = index.flatMap { trains.indices.contains($0 + 1) ? trains[$0 + 1].coming.due : nil }
@@ -76,7 +77,7 @@ enum LockScreen {
 
   static func checkAgain() async {
     for card in Activity<NextTrain>.activities {
-      guard let (reply, at) = try? await Server.route(card.attributes.route), let route = reply.live else {
+      guard let (reply, at) = try? await Server.board(open: card.attributes.route), let route = reply.live else {
         var state = card.content.state
         state.couldNotCheck = true
         await card.update(.init(state: state, staleDate: state.goesOld))

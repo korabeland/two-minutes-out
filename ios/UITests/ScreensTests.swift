@@ -3,20 +3,21 @@ import XCTest
 /// Intent: the approved plan for the app's two screens, which say each route in one sentence, keep the last times when a
 /// read fails and say so, and can be read by everyone, in the web app's look in light and dark.
 final class ScreensTests: Journey {
-  func testShowsRoutesAndSaysWhenTheTimesAreOld() {
-    open(firstTrainAt: 209, downFrom: 15)
+  func testShowsRoutesAndSaysWhenTheTimesAreOld() throws {
+    try open(firstTrainAt: 189)
     XCTAssert(work.waitForExistence(timeout: 15))
-    XCTAssertEqual(work.label, "Work. Green Line to Branch Avenue, 3 minutes, then 9 and 16 minutes. Columbia Heights to Navy Yard.")
+    XCTAssertEqual(work.label, "Work. Green Line to Granite Point, 3 minutes, then 9 and 15 minutes. Basalt Point to Bramble Bluff.")
     see("Times are subject to change without notice", in: app)
     picture("routes")
 
     work.tap()
-    see("Columbia Heights, you get on here", in: app)
-    see("Navy Yard, you get off here", in: app)
+    see("Basalt Point, you get on here", in: app)
+    see("Bramble Bluff, you get off here", in: app)
     picture("route")
 
+    try stopMetro()
     see("Metro’s data is not answering. Showing the last known times.", in: app, within: 60)
-    see("Green Line to Branch Avenue, about", in: app)
+    see("Green Line to Granite Point, about", in: app)
     picture("route-old")
     app.navigationBars.buttons.firstMatch.tap()
     see("Showing the last known times", in: app)
@@ -31,13 +32,24 @@ final class ScreensTests: Journey {
     for (look, appearance) in [("light", XCUIDevice.Appearance.light), ("dark", .dark)] {
       for (size, arguments) in [("", []), ("-largest", largest)] {
         XCUIDevice.shared.appearance = appearance
-        open(firstTrainAt: 209, arguments)
+        try open(firstTrainAt: 189, arguments)
         XCTAssert(work.waitForExistence(timeout: 15))
         XCTAssertEqual(isDark(), appearance == .dark, "The phone did not turn \(look). A new simulated iPhone first needs, once: xcrun simctl ui booted appearance dark, then the same with light.")
         picture("routes-\(look)\(size)")
         try audit()
         openWork()
         picture("route-\(look)\(size)")
+        try audit()
+
+        try ask("/made-up/sign-in?token=\(Self.session)")
+        open(session: "__Host-session=\(Self.session)", arguments)
+        see("No saved routes", in: app)
+        picture("no-routes-\(look)\(size)")
+        try audit()
+
+        open(session: "none", arguments)
+        XCTAssert(signIn.waitForExistence(timeout: 15))
+        picture("signed-out-\(look)\(size)")
         try audit()
       }
     }

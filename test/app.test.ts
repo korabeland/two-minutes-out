@@ -4,7 +4,9 @@
 // the owner's own name, its stations in riding order, and on its own screen the trains that are moving.
 // From the ask to end a lost phone's sign-in: its passkey and every sign-in that may be its own go, the
 // device that asks stays, and a sign-in from before this was built can be ended as well. From the iPhone app's
-// plan: it reads the server's own reply, so a change of that format must not pass unnoticed.
+// plan: it reads the server's own reply, so a change of that format must not pass unnoticed. It signs in with a fresh
+// passkey check and a code that works once, for about 60 seconds, for the app that asked and at no other address, and is
+// stored hashed; Settings lists it as the iPhone app, and removing it or its passkey ends it.
 import { abortAllDurableObjects, env, runInDurableObject, SELF } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import sample from '../ios/Tests/board.json';
@@ -34,11 +36,37 @@ const call = (path: string, method = 'GET', body?: unknown, headers: Record<stri
     headers: { origin: ORIGIN, cookie: `__Host-session=${TOKEN}`, ...headers },
   });
 
+const base64url = (bytes: Uint8Array) =>
+  btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+const keep = (id: string, key = new Uint8Array(1)) =>
+  runInDurableObject(store(), (_, state) => void state.storage.sql.exec('INSERT INTO passkeys VALUES (?, ?, 0)', id, key));
+/** Makes a passkey, and gives what a device sends once it has seen the right face: to any address, with more beside it. */
+async function makePasskey(id: string) {
+  const pair = (await crypto.subtle.generateKey('Ed25519', true, ['sign', 'verify'])) as CryptoKeyPair;
+  const raw = new Uint8Array((await crypto.subtle.exportKey('raw', pair.publicKey)) as ArrayBuffer);
+  // The public key as a passkey carries it: an Ed25519 key in COSE.
+  await keep(id, new Uint8Array([0xa4, 1, 1, 3, 0x27, 0x20, 6, 0x21, 0x58, 0x20, ...raw]));
+  return async (path: string, more: object = {}) => {
+    const { challenge } = (await (await call('auth/login/options', 'POST', {}, { cookie: '' })).json()) as any;
+    const client = new TextEncoder().encode(JSON.stringify({ type: 'webauthn.get', challenge, origin: ORIGIN }));
+    // The site, then "present and verified", then a counter that stays 0, as Apple's does.
+    const authenticator = new Uint8Array([...(await sha256(new URL(ORIGIN).hostname)), 0x05, 0, 0, 0, 0]);
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', client));
+    const signature = await crypto.subtle.sign('Ed25519', pair.privateKey, new Uint8Array([...authenticator, ...digest]));
+    const response = {
+      clientDataJSON: base64url(client),
+      authenticatorData: base64url(authenticator),
+      signature: base64url(new Uint8Array(signature)),
+    };
+    return call(path, 'POST', { response: { id, rawId: id, type: 'public-key', clientExtensionResults: {}, response }, ...more }, { cookie: '' });
+  };
+}
+
 beforeEach(async () => {
   vi.stubGlobal('fetch', madeUpWmata);
   // The store outlives each test, in storage and in memory.
   await runInDurableObject(store(), (_, state) => {
-    state.storage.sql.exec('DELETE FROM routes; DELETE FROM sessions; DELETE FROM kept; DELETE FROM passkeys;');
+    state.storage.sql.exec('DELETE FROM routes; DELETE FROM sessions; DELETE FROM kept; DELETE FROM passkeys; DELETE FROM app_codes;');
   });
   await abortAllDurableObjects();
 });
@@ -106,8 +134,6 @@ describe('a signed-in session', () => {
 describe('a lost phone', () => {
   const [PHONE, OLD, TABLET] = ['01', '02', '03'].map((byte) => byte.repeat(32)) as [string, string, string];
   const as = (token: string, path: string) => call(path, 'GET', undefined, { cookie: `__Host-session=${token}` });
-  const keep = (id: string, key = new Uint8Array(1)) =>
-    runInDurableObject(store(), (_, state) => void state.storage.sql.exec('INSERT INTO passkeys VALUES (?, ?, 0)', id, key));
 
   it('loses its passkey and every sign-in that may have used it, and no other device does', async () => {
     await keep('lost');
@@ -125,27 +151,8 @@ describe('a lost phone', () => {
 
   it('is not let in by a check of its passkey that was under way when the passkey was removed', async () => {
     await signIn(TOKEN, 'mine');
-    const pair = (await crypto.subtle.generateKey('Ed25519', true, ['sign', 'verify'])) as CryptoKeyPair;
-    const raw = new Uint8Array((await crypto.subtle.exportKey('raw', pair.publicKey)) as ArrayBuffer);
-    // The public key as a passkey carries it: an Ed25519 key in COSE.
-    await keep('lost', new Uint8Array([0xa4, 1, 1, 3, 0x27, 0x20, 6, 0x21, 0x58, 0x20, ...raw]));
-    const base64url = (bytes: Uint8Array) =>
-      btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
-    const faceId = async () => {
-      const { challenge } = (await (await call('auth/login/options', 'POST', {}, { cookie: '' })).json()) as any;
-      const client = new TextEncoder().encode(JSON.stringify({ type: 'webauthn.get', challenge, origin: ORIGIN }));
-      // The site, then "present and verified", then a counter that stays 0, as Apple's does.
-      const authenticator = new Uint8Array([...(await sha256(new URL(ORIGIN).hostname)), 0x05, 0, 0, 0, 0]);
-      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', client));
-      const signature = await crypto.subtle.sign('Ed25519', pair.privateKey, new Uint8Array([...authenticator, ...digest]));
-      const response = {
-        clientDataJSON: base64url(client),
-        authenticatorData: base64url(authenticator),
-        signature: base64url(new Uint8Array(signature)),
-      };
-      return call('auth/login/verify', 'POST', { response: { id: 'lost', rawId: 'lost', type: 'public-key', clientExtensionResults: {}, response } }, { cookie: '' });
-    };
-    expect((await faceId()).status).toBe(200);
+    const faceId = await makePasskey('lost');
+    expect((await faceId('auth/login/verify')).status).toBe(200);
 
     const verify = crypto.subtle.verify.bind(crypto.subtle);
     const checked = vi.spyOn(crypto.subtle, 'verify').mockImplementation(async (...given) => {
@@ -153,7 +160,7 @@ describe('a lost phone', () => {
       await call('auth/passkeys/lost', 'DELETE');
       return right;
     });
-    const late = await faceId();
+    const late = await faceId('auth/login/verify');
     checked.mockRestore();
     expect([late.status, await late.json(), late.headers.get('set-cookie')]).toEqual([400, { error: 'unknown_passkey' }, null]);
     expect(((await (await call('auth/devices')).json()) as any).devices).toHaveLength(1);
@@ -177,6 +184,82 @@ describe('a lost phone', () => {
       'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1',
     });
     expect(await names()).toEqual(['Other device', 'iPhone']);
+  });
+});
+
+describe('the iPhone app', () => {
+  /** The app's own secret, and what it shows of it beforehand. */
+  const VERIFIER = 'the-secret-of-the-app-that-asked-0123456789';
+  const challenge = async () => base64url(await sha256(VERIFIER));
+  const PHONE = { cookie: '', 'user-agent': 'iPhone app' };
+  const trade = (code: string, verifier = VERIFIER, headers: Record<string, string> = {}) =>
+    call('auth/iphone/session', 'POST', { code, verifier }, { ...PHONE, ...headers });
+  /** Asks for a code as the sign-in page does, and gives the address the page is told to open. */
+  const ask = async (faceId: Awaited<ReturnType<typeof makePasskey>>, more: object = {}) =>
+    new URL(((await (await faceId('auth/iphone/code', { challenge: await challenge(), ...more })).json()) as any).open);
+  const codeIn = (address: URL) => address.searchParams.get('code')!;
+  /** The app's own cookie, from the reply that signs it in. */
+  const own = (reply: Response) => ({ ...PHONE, cookie: reply.headers.get('set-cookie')!.split(';')[0]! });
+  const board = async (headers: Record<string, string>) => (await call('board', 'GET', undefined, headers)).status;
+
+  it('gets a sign-in of its own for a passkey, listed by its name, and loses it when it is removed', async () => {
+    await signIn();
+    const faceId = await makePasskey('mine');
+    const signedIn = await trade(codeIn(await ask(faceId)));
+    expect(signedIn.headers.get('set-cookie')).toContain('Max-Age=7776000');
+    const app = own(signedIn);
+    expect(await board(app)).toBe(200);
+    const { devices } = (await (await call('auth/devices')).json()) as any;
+    expect(devices.map(({ device, passkey, current }: any) => [device, passkey, current])).toEqual([
+      ['Other device', null, true],
+      ['iPhone app', 'mine', false],
+    ]);
+    await call(`auth/devices/${devices[1].id}`, 'DELETE');
+    expect(await board(app)).toBe(401);
+  });
+
+  it('loses its sign-in, and a code not yet traded, with its passkey', async () => {
+    await signIn(TOKEN, 'another');
+    const faceId = await makePasskey('mine');
+    const app = own(await trade(codeIn(await ask(faceId))));
+    const code = codeIn(await ask(faceId));
+    expect(await board(app)).toBe(200);
+    await call('auth/passkeys/mine', 'DELETE');
+    expect(await board(app)).toBe(401);
+    const late = await trade(code);
+    expect([late.status, late.headers.get('set-cookie')]).toEqual([400, null]);
+  });
+
+  it.each([
+    ['a second time', async (code: string) => (await trade(code), trade(code))],
+    ['with another secret', (code: string) => trade(code, `${VERIFIER}x`)],
+    ['with the right secret after a wrong one', async (code: string) => (await trade(code, `${VERIFIER}x`), trade(code))],
+    ['with what it was asked for instead of the secret', async (code: string) => trade(code, await challenge())],
+    ['by a page of another site', (code: string) => trade(code, VERIFIER, { origin: 'https://other.example' })],
+    ['after 61 seconds', (code: string) => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(Date.now() + 61_000);
+      return trade(code);
+    }],
+  ])('is refused a code used %s', async (_, misuse) => {
+    const refused = await misuse(codeIn(await ask(await makePasskey('mine'))));
+    expect([refused.ok, refused.headers.get('set-cookie')]).toEqual([false, null]);
+  });
+
+  it('is the only place a code is sent, and the store keeps no code that can be used', async () => {
+    const elsewhere = 'https://other.example/';
+    const address = await ask(await makePasskey('mine'), { redirect_uri: elsewhere, open: elsewhere, return: elsewhere });
+    expect(address.href.split('?')[0]).toBe('com.korabeland.two-minutes-out://signed-in');
+    const kept = await runInDurableObject(store(), (_, state) => state.storage.sql.exec('SELECT * FROM app_codes').toArray());
+    expect(kept).toHaveLength(1);
+    expect(JSON.stringify(kept)).not.toContain(codeIn(address));
+  });
+
+  it('gets no code without a passkey, whoever is signed in and whatever setup code is sent', async () => {
+    await signIn();
+    const asked = await call('auth/iphone/code', 'POST', { challenge: await challenge(), code: 'TEST-CODE' });
+    expect(asked.status).toBe(400);
+    expect(await asked.json()).toEqual({ error: 'passkey_refused' });
   });
 });
 

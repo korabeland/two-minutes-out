@@ -2,16 +2,26 @@ import SwiftUI
 
 @main
 struct Start: App {
-  @State private var trains = Trains()
+  @State private var trains: Trains
 
   init() {
-    MadeUpServer.hear(ProcessInfo.processInfo.arguments)
+    #if targetEnvironment(simulator)
+      Server.hear(ProcessInfo.processInfo.arguments)
+    #endif
+    // After that, because it asks for the sign-in kept on the phone.
+    _trains = State(initialValue: Trains())
   }
 
   var body: some Scene {
     WindowGroup {
-      NavigationStack {
-        RoutesScreen().navigationDestination(for: Int.self) { RouteScreen(id: $0) }
+      Group {
+        if trains.isSignedOut {
+          SignInScreen()
+        } else {
+          NavigationStack {
+            RoutesScreen().navigationDestination(for: Int.self) { RouteScreen(id: $0) }
+          }
+        }
       }
       .tint(.ink)
       .environment(trains)
