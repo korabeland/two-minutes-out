@@ -1,9 +1,13 @@
 import Vision
 import XCTest
 
-/// What each journey does with the phone.
+/// What each journey does with the phone, and with a copy of the server on the same Mac, whose trains are made up. `PORT`
+/// says where that copy listens.
 @MainActor
 class Journey: XCTestCase {
+  static let server = "http://localhost:\(ProcessInfo.processInfo.environment["PORT"] ?? "8787")"
+  static let session = String(repeating: "5e", count: 32)
+
   let app = XCUIApplication()
   /// The Lock Screen, the Home Screen and the space beside the camera.
   let phone = XCUIApplication(bundleIdentifier: "com.apple.springboard")
@@ -13,18 +17,34 @@ class Journey: XCTestCase {
     XCUIDevice.shared.appearance = .light
   }
 
-  /// Leaves a working app on the phone, which keeps what a journey asked of the made-up server. A card left behind makes
-  /// iOS start the app by itself after the next install, before a journey can say which trains it wants.
-  override func tearDown() async throws {
-    open(firstTrainAt: 209)
-    openWork()
+  /// Opens the app, signed in and with three saved routes, on trains of which one leaves the first station of `work` in so
+  /// many seconds.
+  func open(firstTrainAt: Int, _ more: [String] = []) throws {
+    let at = Date.now.timeIntervalSince1970 + Double(firstTrainAt)
+    trains = "/made-up?first=F04:\(Int(at * 1000))"
+    try ask(trains)
+    try ask("/made-up/sign-in?token=\(Self.session)&routes=F04-F10:Work,A03-B03:Gym,C04-K02:Dinner")
+    open(session: "__Host-session=\(Self.session)", more)
   }
 
-  /// Opens the app. The seconds from now say when a train leaves and, if ever, when the server stops answering.
-  func open(firstTrainAt: Int, downFrom: Int? = nil, _ more: [String] = []) {
-    app.launchArguments = ["-firstTrainAt", "\(firstTrainAt)", "-downFrom", downFrom.map(String.init) ?? "never"] + more
+  func open(session: String, _ more: [String] = []) {
+    app.launchArguments = ["-server", Self.server, "-session", session] + more
     app.launch()
   }
+
+  private var trains = ""
+
+  /// Metro stops answering the server, which goes on with the trains it read last for up to 15 seconds.
+  func stopMetro() throws {
+    try ask(trains + "&down=GetPrediction")
+  }
+
+  /// Tells the copy of the server what to do: see `test/recorded-worker.ts`.
+  func ask(_ path: String) throws {
+    XCTAssertEqual(try String(contentsOf: URL(string: Self.server + path)!, encoding: .utf8), "set")
+  }
+
+  var signIn: XCUIElement { app.buttons["Sign in with Face ID"] }
 
   var work: XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Work.'")).firstMatch }
 
@@ -37,9 +57,9 @@ class Journey: XCTestCase {
     XCTAssert(app.buttons["Show on Lock Screen"].waitForExistence(timeout: 15))
   }
 
-  func see(_ words: String, in place: XCUIApplication, within seconds: TimeInterval = 15, line: UInt = #line) {
+  func see(_ words: String, in place: XCUIApplication, within seconds: TimeInterval = 15, file: StaticString = #filePath, line: UInt = #line) {
     let text = place.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
-    XCTAssert(text.waitForExistence(timeout: seconds), "“\(words)” did not come", line: line)
+    XCTAssert(text.waitForExistence(timeout: seconds), "“\(words)” did not come", file: file, line: line)
   }
 
   /// The words that stand on the screen, read from a picture of it. What iOS tells a test about a card or the space
@@ -54,7 +74,7 @@ class Journey: XCTestCase {
 
   /// Waits until one of `words` is drawn, as the last on its line or, for `inside`, anywhere on it. The reader often
   /// takes neighbours for one line, as in “12:01 last known”. GitHub's Mac has taken 14 seconds to draw a card.
-  func see(drawn words: String..., inside: Bool = false, top: Double = 1, within seconds: TimeInterval = 45, line: UInt = #line) throws {
+  func see(drawn words: String..., inside: Bool = false, top: Double = 1, within seconds: TimeInterval = 45, file: StaticString = #filePath, line: UInt = #line) throws {
     let end = Date.now + seconds
     var last: [String] = []
     repeat {
@@ -62,7 +82,7 @@ class Journey: XCTestCase {
       if last.contains(where: { text in words.contains { inside ? text.contains($0) : " \(text)".hasSuffix(" \($0)") } }) { return }
       Thread.sleep(forTimeInterval: 1)
     } while Date.now < end
-    XCTFail("\(words) was not drawn, but \(last)", line: line)
+    XCTFail("\(words) was not drawn, but \(last)", file: file, line: line)
   }
 
   /// Whether the screen is dark, read from a picture of it. XCTest answers with the look it asked for, drawn or not.

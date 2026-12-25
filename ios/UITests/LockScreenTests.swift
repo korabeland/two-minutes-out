@@ -5,7 +5,7 @@ import XCTest
 final class LockScreenTests: Journey {
   /// The screen stays on, as it does for a rider who watches it.
   func testCountsToZeroThenSaysLastKnown() throws {
-    open(firstTrainAt: 130)
+    try open(firstTrainAt: 130)
     showWork()
     closeAndLock()
     try see(drawn: "1 min", within: 130)
@@ -21,9 +21,7 @@ final class LockScreenTests: Journey {
 
   func testChecksAgainWithoutOpeningTheApp() throws {
     // The first train has left, and the next one is held four minutes away.
-    open(firstTrainAt: -110, downFrom: 145)
-    // The app counts from its own start, which has passed by now however long it took.
-    let down = Date.now + 145
+    try open(firstTrainAt: -110)
     showWork()
 
     XCUIDevice.shared.press(.home)
@@ -31,7 +29,7 @@ final class LockScreenTests: Journey {
     try see(drawn: "4 min", top: 0.07)
     picture("island")
     phone.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.035)).press(forDuration: 1.2)
-    try see(drawn: "Green Line to Branch Av", inside: true)
+    try see(drawn: "Green Line to Granite Point", inside: true)
     // The opened card draws its minutes apart from those it opened from.
     try see(drawn: "4 min", "3 min")
     picture("island-open")
@@ -47,8 +45,9 @@ final class LockScreenTests: Journey {
     picture("lock-after-check")
 
     // While the screen is off a minute passes, counted from the check, which a busy Mac can make late.
+    try stopMetro()
     pressLockButton()
-    Thread.sleep(until: max(down, .now + 60))
+    Thread.sleep(until: .now + 60)
     pressLockButton()
     try see(drawn: "3 min", within: 5)
     again.tap()

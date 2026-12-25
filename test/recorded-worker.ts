@@ -17,7 +17,7 @@ let down: string[] = [];
 let gone: string | null = null;
 let ahead = 0;
 let moving = false;
-let wanted: Wanted = { hold: 90 };
+let wanted: Wanted = { hold: 300 };
 let reads = 0;
 
 const now = Date.now;
@@ -99,7 +99,7 @@ export default {
     gone = searchParams.get('gone');
     ahead = Number(searchParams.get('ahead'));
     const [station, at] = searchParams.get('first')?.split(':') ?? [];
-    wanted = { hold: Number(searchParams.get('hold') ?? 90), first: station ? { station, at: Number(at) } : undefined };
+    wanted = { hold: Number(searchParams.get('hold') ?? 300), first: station ? { station, at: Number(at) } : undefined };
     return new Response('set');
   },
 } satisfies ExportedHandler<Env & { TRAINS?: string }>;

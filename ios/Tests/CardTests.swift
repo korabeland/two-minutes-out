@@ -21,6 +21,16 @@ struct CardTests {
     #expect(later.then == morning + 540)
   }
 
+  @Test("finds its train again after a check in which Metro named none")
+  func keepsTheName() {
+    let card = NextTrain.ContentState(moment([("a", "BRD"), ("b", "4")]))
+    let unnamed = NextTrain.ContentState(moment([(nil, "3")], at: morning + 60), after: card)
+    #expect(unnamed.due == morning + 240)
+
+    let later = NextTrain.ContentState(moment([("a", "2"), ("b", "5")], at: morning + 120), after: unnamed)
+    #expect(later.due == morning + 420)
+  }
+
   @Test("counts to the next train once its own has left")
   func movesOn() {
     let card = NextTrain.ContentState(moment([("a", "1"), ("b", "8")]))

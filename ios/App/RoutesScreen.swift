@@ -12,17 +12,20 @@ struct RoutesScreen: View {
       TimelineView(.periodic(from: .now, by: 1)) { timeline in
         ScrollView {
           VStack(alignment: .leading, spacing: 8) {
-            if trains.isFailing { Note(words: trouble(trains.routes?.first)) }
+            if let failure = trains.failure { Note(words: trouble(failure, trains.routes?.first)) }
             ForEach(trains.routes ?? [], id: \.route.id) { reading in
-              let moment = Moment(reading, at: timeline.date, failing: trains.isFailing)
+              let moment = Moment(reading, at: timeline.date, failing: trains.failure != nil)
               NavigationLink(value: reading.route.id) {
                 RouteBlock(moment: moment, width: screen.size.width).contentShape(.rect)
               }
               .buttonStyle(.plain)
               .accessibilityLabel(moment.spoken)
             }
-            if trains.routes != nil {
-              Fine(words: "Add or change routes in the web app.\nTimes are subject to change without notice.\nThis version shows made-up trains.").padding(.top, 14)
+            if isEmpty {
+              // In the list, not over it: at the largest text sizes this is taller than the phone.
+              noRoutes.frame(maxWidth: .infinity, minHeight: screen.size.height * 0.8)
+            } else if trains.routes != nil {
+              Fine(words: "Add or change routes in the web app. Times are subject to change without notice.").padding(.top, 14)
             }
           }
           .padding(.bottom, 32)
@@ -30,7 +33,7 @@ struct RoutesScreen: View {
         .environment(\.margin, margin)
         .toolbar {
           ToolbarItem(placement: .largeSubtitle) {
-            Age(reading: trains.routes?.first, now: timeline.date).frame(maxWidth: .infinity, alignment: .leading)
+            if !isEmpty { Age(reading: trains.routes?.first, now: timeline.date).frame(maxWidth: .infinity, alignment: .leading) }
           }
         }
       }
@@ -39,6 +42,19 @@ struct RoutesScreen: View {
     .foregroundStyle(Color.ink)
     .navigationTitle("Routes")
     .task(id: scenePhase) { if scenePhase == .active { await trains.follow() } }
+  }
+
+  /// The account has no route yet, which is not the same as no answer yet.
+  private var isEmpty: Bool { trains.routes?.isEmpty == true }
+
+  private var noRoutes: some View {
+    ContentUnavailableView {
+      Label("No saved routes", systemImage: "tram.fill")
+    } description: {
+      Text("Add a route in the web app, and its trains show here.")
+    } actions: {
+      Link("Open the web app", destination: Server.address).font(.headline)
+    }
   }
 }
 
