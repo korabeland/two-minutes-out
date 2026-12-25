@@ -34,7 +34,7 @@ final class Trains {
         await take(reply, at)
       } catch {
         if Task.isCancelled { return }
-        if error == .signedOut { return await signOut() }
+        if error == .signedOut { return signOut() }
         // Without a signal no server is asked, and the times should be back soon after the signal is.
         failures = error == .noSignal ? 0 : failures + 1
         failure = error
@@ -67,8 +67,7 @@ final class Trains {
     routes?.contains { $0.route.id == route } ?? true
   }
 
-  private func signOut() async {
+  private func signOut() {
     (routes, open, failure, isSignedOut) = (nil, nil, nil, true)
-    await LockScreen.remove()
   }
 }

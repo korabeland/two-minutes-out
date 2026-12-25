@@ -53,7 +53,7 @@ enum Server {
       request.httpMethod = "POST"
       request.httpBody = try? JSONEncoder().encode(body)
       request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-      // The server takes changes only from its own pages, which this is one of.
+      // The server takes changes only from its own pages, and the app counts as one.
       request.setValue(address.absoluteString, forHTTPHeaderField: "Origin")
     }
     guard let (data, response) = try? await line.data(for: request), let response = response as? HTTPURLResponse else { throw .noSignal }

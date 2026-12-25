@@ -34,6 +34,8 @@ struct SignInScreen: View {
     }
     .background(Color.paper)
     .foregroundStyle(Color.ink)
+    // ↻ can be what learns that the app is signed out, and leaves its card with the last times.
+    .task { await LockScreen.remove() }
   }
 
   private func signIn() async {
