@@ -40,17 +40,20 @@ globalThis.fetch = ((url: RequestInfo, init?: RequestInit) =>
 
 const name = (code: string) => stations.Stations.find(({ Code }) => Code === code)!.Name;
 
-/** iOS puts a passkey of the same account in place of the one before, so the phone too has only one. */
+/**
+ * iOS puts a passkey of the same account in place of the one before, so the phone too has only one. The page asks by itself,
+ * because a Safari that was never open before, on iOS 26, makes no click of a test's first tap on a button.
+ */
 const passkeyPage = `<!doctype html><meta name="viewport" content="width=device-width"><title>Passkey</title>
-<button style="font-size: 2rem">Make a passkey</button><script src="/vendor/simplewebauthn.js"></script><script>
+<script src="/vendor/simplewebauthn.js"></script><script>
 const post = async (path, body) => (await fetch('/api/auth/register/' + path, { method: 'POST', body: JSON.stringify(body) })).json();
-document.querySelector('button').onclick = async () => {
+(async () => {
   const optionsJSON = await post('options', { code: 'LOCAL' });
   optionsJSON.user.id = 'bWFkZS11cA';
   const response = await SimpleWebAuthnBrowser.startRegistration({ optionsJSON });
   const { error } = await post('verify', { code: 'LOCAL', response });
   document.body.textContent = error ?? 'The passkey is made';
-};
+})();
 </script>`;
 
 export class Store extends Real {

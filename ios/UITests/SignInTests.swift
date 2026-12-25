@@ -8,12 +8,12 @@ final class SignInTests: Journey {
 
   func testSignsInWithAPasskeyUntilItIsSignedOutElsewhere() throws {
     try ask("/made-up/sign-in?token=\(Self.session)")
-    makePasskey()
+    try makePasskey()
 
     open(session: "none")
     XCTAssert(signIn.waitForExistence(timeout: 15))
     signIn.tap()
-    usePasskey()
+    try usePasskey()
     try see(drawn: "No saved routes")
     try see(drawn: "Open the web app")
     picture("no-routes")
@@ -28,7 +28,7 @@ final class SignInTests: Journey {
     XCTAssertFalse(work.exists)
   }
 
-  private func makePasskey() {
+  private func makePasskey() throws {
     // What the Simulator does for Features > Face ID > Enrolled. Without it a simulated iPhone keeps no passkey.
     var token: Int32 = 0
     notify_register_check("com.apple.BiometricKit.enrollmentChanged", &token)
@@ -36,20 +36,28 @@ final class SignInTests: Journey {
     notify_post("com.apple.BiometricKit.enrollmentChanged")
 
     XCUIDevice.shared.system.open(URL(string: Self.server + "/made-up/passkey")!)
-    let make = safari.buttons["Make a passkey"]
-    XCTAssert(make.waitForExistence(timeout: 30))
-    make.tap()
-    usePasskey()
+    try usePasskey()
     see("The passkey is made", in: safari)
   }
 
   /// Agrees to the passkey that iOS offers, then looks at the phone.
-  private func usePasskey() {
+  private func usePasskey() throws {
     let goOn = phone.otherElements["ASAuthorizationControllerContinueButton"].firstMatch
     XCTAssert(goOn.waitForExistence(timeout: 30))
+    // A test finds the button while the prompt is still coming in, but iOS drops a tap on it until it stands still.
+    try see(drawn: "Add Passkey", "Use Passkey")
+    waitUntilStill()
     goOn.tap()
     // The phone starts to look a moment later, and takes no notice of a face before that.
     let end = Date.now + 15
     repeat { notify_post("com.apple.BiometricKit_Sim.pearl.match") } while !goOn.waitForNonExistence(timeout: 1) && Date.now < end
+  }
+
+  private func waitUntilStill() {
+    let end = Date.now + 30
+    var before = Data()
+    var now = XCUIScreen.main.screenshot().pngRepresentation
+    while now != before, Date.now < end { (before, now) = (now, XCUIScreen.main.screenshot().pngRepresentation) }
+    XCTAssert(now == before, "The screen did not stop moving")
   }
 }
