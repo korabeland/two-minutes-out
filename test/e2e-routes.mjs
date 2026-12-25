@@ -445,22 +445,24 @@ try {
   await shows(tablet.page, /Prairie Fields to Basalt Point/);
 
   // The iPhone app signs in: its page asks for the passkey by itself and sends the code to the app, whatever other
-  // address is asked for. Without the app's half, it offers nothing.
-  await phone.page.goto(`${origin}/iphone`);
-  await sees(phone.page, 'Open the app and sign in there.');
-  assert.equal(await signIn(phone.page).count(), 0);
+  // address is asked for. Without the app's half, it offers nothing. The page has a browser of its own, as in Apple's
+  // sheet, closed when the code is sent: Chrome on Linux then asks whether to open the app, and until that is answered
+  // no press reaches the page.
+  const sheet = await device(IPHONE, await phone.passkey());
+  await sheet.page.goto(`${origin}/iphone`);
+  await sees(sheet.page, 'Open the app and sign in there.');
+  assert.equal(await signIn(sheet.page).count(), 0);
   const verifier = randomBytes(32).toString('base64url');
   const challenge = createHash('sha256').update(verifier).digest('base64url');
   const page = `${origin}/iphone?challenge=${challenge}&redirect_uri=https://other.example/`;
-  phone.sentTo.length = 0;
-  await phone.page.route('**/api/auth/iphone/code', (request) => request.abort());
-  await phone.page.goto(page);
-  await sees(phone.page, 'No signal. Connect to the internet, then try again.');
-  await soundInAll(phone.page, '27-iphone-app');
-  await phone.page.unroute('**/api/auth/iphone/code');
-  await signIn(phone.page).click();
-  await until(() => phone.sentTo.length, 'the page sent the code somewhere');
-  const [, code] = phone.sentTo.join(' ').match(/^com\.korabeland\.two-minutes-out:\/\/signed-in\?code=([\w-]+)$/);
+  await sheet.page.route('**/api/auth/iphone/code', (request) => request.abort());
+  await sheet.page.goto(page);
+  await sees(sheet.page, 'No signal. Connect to the internet, then try again.');
+  await soundInAll(sheet.page, '27-iphone-app');
+  await sheet.page.unroute('**/api/auth/iphone/code');
+  await signIn(sheet.page).click();
+  await until(() => sheet.sentTo.length, 'the page sent the code somewhere');
+  const [, code] = sheet.sentTo.join(' ').match(/^com\.korabeland\.two-minutes-out:\/\/signed-in\?code=([\w-]+)$/);
   const traded = await fetch(`${origin}/api/auth/iphone/session`, {
     method: 'POST',
     headers: { origin, 'content-type': 'application/json', 'user-agent': 'iPhone app' },
@@ -469,10 +471,12 @@ try {
   const appCookie = traded.headers.get('set-cookie').split(';')[0];
   const appReads = async () => (await fetch(`${origin}/api/board`, { headers: { cookie: appCookie } })).status;
   assert.equal(await appReads(), 200);
-  await phone.page.goto(origin);
+  await phone.hold(await sheet.passkey());
+  await sheet.context.close();
 
   // The phone is lost while signed in. Being shown again makes a page read at once.
   const faceId = () => signIn(phone.page).first();
+  await phone.page.reload();
   await faceId().click();
   await shows(phone.page, /Prairie Fields to Basalt Point/);
   await tablet.page.getByRole('link', { name: 'Settings' }).click();
