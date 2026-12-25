@@ -27,6 +27,8 @@ GitHub Actions runs `npm run check` on every pull request and on pushes to `main
 
 The iPhone app has its own workflow, `.github/workflows/iphone.yml`, on GitHub's free standard Mac with Xcode 27. It runs when `ios/` or `app-name.json` changes, in a simulated iPhone, unsigned and without secrets. Nothing publishes the iPhone app.
 
+GitHub leaves out three of the iPhone app's journeys, because iOS on its slow Mac is at times too late for them: both in `LockScreenTests.swift`, and `testCanBeReadByEveryone`, Apple's own check that every screen can be read. So a green check there does not show that the Lock Screen works. Before merging a change that this workflow runs on, run “Test the iPhone app” on a Mac of your own at the version to be merged, and write in the pull request that all of it passed. Without that, do not merge.
+
 `ios/Tests/board.json` is the reply of `/api/board` as the iPhone app reads it. `test/app.test.ts` holds it to the real server and the iPhone tests read it, so when that reply changes, change the sample and the app with it.
 
 ## Publishing
