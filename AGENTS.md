@@ -2,9 +2,11 @@
 
 A private web app for one person, the owner, and the friends they send a private link, on Cloudflare's free Workers plan. It saves Metrorail routes and shows the next trains, rail delays and elevator outages for each. It also saves Metrobus stops and shows the next buses at each.
 
+`ios/` holds the start of an iPhone app: the saved routes, one route's trains and a count on the Lock Screen, on made-up trains. It cannot sign in yet.
+
 ## Build, test, publish
 
-Needs Node 24 and, for the browser journey, Google Chrome.
+Needs Node 24 and, for the browser journey, Google Chrome. The iPhone app needs a Mac with Xcode 27 and a simulated iPhone on iOS 26 or later.
 
 | Do | Command |
 | --- | --- |
@@ -12,14 +14,22 @@ Needs Node 24 and, for the browser journey, Google Chrome.
 | Test everything | `npm run check` (types, unit tests and the two browser journey halves, all at once; fails if any one fails) |
 | Run locally on made-up test data | `npx wrangler dev test/recorded-worker.ts --var WMATA_API_KEY:any --var SETUP_CODE:LOCAL` |
 | Publish | Merge to `main` (see “Publishing”) |
+| Open the iPhone app | `open ios/TwoMinutesOut.xcodeproj`, choose a simulated iPhone, then Run |
+| Test the iPhone app | `xcodebuild test -project ios/TwoMinutesOut.xcodeproj -scheme TwoMinutesOut -parallel-testing-enabled NO -destination 'platform=iOS Simulator,name=iPhone 17'` (about 8 minutes) |
 
 There is no separate build step. Before it runs or publishes, Wrangler runs `scripts/build.mjs`, which writes the libraries the page uses, `index.html`, `friend.html`, the manifest and a minified `count.js` into `public/`. Edit the sources in `page/`. Both pages come from `page/index.html`: what stands between `<!--owner-->` and `<!--/owner-->` is only on the owner's page, and `friend` marks a friend's.
 
-The app's displayed name is only in `app-name.json`. The WMATA wording and the word "Metro" for the rail system and its buses are not the app's name.
+The app's displayed name is only in `app-name.json`, for the iPhone app too. The WMATA wording and the word "Metro" for the rail system and its buses are not the app's name.
 
 ## GitHub checks
 
 GitHub Actions runs `npm run check` on every pull request and on pushes to `main`, from `.github/workflows/checks.yml`. It runs on GitHub's free standard runner with read-only repository permissions and no secrets, so it uses the made-up test key and made-up replies in `test/fixtures/`. Pull requests from forks get the same checks with the same limits.
+
+The iPhone app has its own workflow, `.github/workflows/iphone.yml`, on GitHub's free standard Mac with Xcode 27. It runs when `ios/` or `app-name.json` changes, in a simulated iPhone, unsigned and without secrets. Nothing publishes the iPhone app.
+
+GitHub leaves out three of the iPhone app's journeys, because iOS on its slow Mac is at times too late for them: both in `LockScreenTests.swift`, and `testCanBeReadByEveryone`, Apple's own check that every screen can be read. So a green check there does not show that the Lock Screen works. Before merging a change that this workflow runs on, run “Test the iPhone app” on a Mac of your own at the version to be merged, and write in the pull request that all of it passed. Without that, do not merge.
+
+`ios/Tests/board.json` is the reply of `/api/board` as the iPhone app reads it. `test/app.test.ts` holds it to the real server and the iPhone tests read it, so when that reply changes, change the sample and the app with it.
 
 ## Publishing
 
@@ -74,7 +84,14 @@ The owner makes one private link in Settings, under “Share with a friend”, a
 - All WMATA reading stays in `src/wmata.ts`, which has no screen code.
 - No location, no following a bus, no bus alerts and no bus ride log. Store no past bus times: only saved stops, the stop list and saved stops' timetables of the current days.
 - Show how old train data is, and keep the "subject to change without notice" wording.
-- The page refreshes only while visible.
+- The page refreshes only while visible. So does the iPhone app.
+
+For the iPhone app:
+
+- Apple's own components only, no outside libraries, iOS 26 or later.
+- Never commit an Apple team ID, a certificate, a signing profile, a device identifier or a personal Xcode file. An Apple team goes in `ios/Local.xcconfig`, which git ignores, as `DEVELOPMENT_TEAM = ...`. Xcode writes the team into the project file when it is chosen on screen, so do not choose it there.
+- Trains only. No Ride button, ride records, location, notifications, ads or train history. Routes are added and changed in the web app.
+- iOS counts the Lock Screen's minutes by itself, and nothing can correct a locked phone but ↻. iOS switches the card to “last known” up to 75 seconds late, so what the card shows until then must stay true.
 
 ## Layout
 
@@ -97,6 +114,10 @@ The owner makes one private link in Settings, under “Share with a friend”, a
 - Station search and stop search are Basecoat's combobox. `scripts/build.mjs` copies it into `public/vendor/`. Basecoat's stylesheet has short class names of its own, such as `badge`, so look there before naming a new class.
 - A new file in `public/` that the page needs also goes in the list in `public/sw.js`, or the page does not open without a signal.
 - `promo/`: the source of the promo video, which is no part of the app and is not published with it. `promo/make.sh OUT.mp4` makes the video, with Python (Playwright and NumPy) and ffmpeg. Its words, seconds and web address are in `promo/script.json`. It shows made-up stations and times only. The finished video is not kept here.
+- `ios/Shared/`: what the app and its Lock Screen card both use. `Server.swift` is the one place that reads trains, today from `MadeUpServer.swift`. `Trains.swift` and `Words.swift` do what `public/trains.js` and `public/words.js` do for the page. `NextTrain.swift` is what the card knows and what ↻ does.
+- `ios/App/`: the two screens. `LineMap.swift` draws the shapes of `public/line.js`. `ios/Widget/`: the Lock Screen card and the space beside the camera.
+- `ios/Settings.xcconfig`: the settings of the Xcode project. A new file in one of these folders joins its part of the app by itself.
+- `ios/UITests/`: the journeys on a simulated iPhone, on the Lock Screen too. `-firstTrainAt` and `-downFrom` tell the made-up server, in seconds from the start, when a train leaves and when to stop answering.
 - `test/fixtures/`: made-up replies in the formats of WMATA's feeds, used by every test. `test/trips.ts` makes up the train positions. The bus replies are in `test/bus-data.ts`, because their times follow the clock.
 - `scripts/check.mjs`: runs `npm run check`'s four parts side by side and prints each result. The browser journey is two halves, `test/e2e-routes.mjs` (routes and sign-in) and `test/e2e-buses.mjs` (bus stops). Each half has its own Worker, port and stored data, and signs in on its own new device; the shared helpers are in `test/e2e-support.mjs`.
 - `test/recorded-worker.ts`: the app on those replies. Its `/made-up` address chooses what stops answering, for example `/made-up?down=bus-gtfsrt`, and is not in the published app.

@@ -1,0 +1,93 @@
+{
+  "ageSeconds": 0,
+  "routes": [
+    {
+      "id": 1,
+      "name": "Errands",
+      "from": "Fennel Hill",
+      "to": "Reef Park",
+      "legs": [
+        { "lines": ["BL", "OR", "SV"], "stops": ["Fennel Hill", "Clover Circle", "Sable Square", "Reef Common"] },
+        {
+          "lines": ["YL"],
+          "stops": ["Reef Common", "Rowan Hill", "Quarry Junction", "Clover Point", "Alder Circle", "Linden Junction", "Estuary Fields", "Kestrel Terrace", "Amber Way", "Reef Park"]
+        }
+      ],
+      "endsLine": true,
+      "changes": ["Reef Common"],
+      "travel": { "minutes": 27 },
+      "trains": [
+        { "line": "OR", "destination": "Glimmer Cmmns", "min": "4", "sure": true, "endsBefore": null },
+        { "line": "SV", "destination": "Thistle Gate", "min": "7", "sure": true, "endsBefore": null }
+      ],
+      "delays": [
+        {
+          "lines": ["GR", "YL"],
+          "description": "Service is adjusted on weekends while crews replace rail between two stations."
+        },
+        {
+          "lines": ["SV"],
+          "description": "Service is adjusted on weekends while crews replace rail between two stations."
+        },
+        {
+          "lines": ["BL", "OR", "SV"],
+          "description": "Track work between two stations means trains run less often for part of the evening."
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": null,
+      "from": "Opal Terrace",
+      "to": "Glimmer Heights",
+      "legs": [
+        { "lines": ["GR"], "stops": ["Opal Terrace", "Granite Junction", "Thistle Point", "Willow Row", "Kelp Common"] },
+        { "lines": ["RD"], "stops": ["Kelp Common", "Umber Mills", "Glimmer Heights"] }
+      ],
+      "endsLine": false,
+      "changes": ["Kelp Common"],
+      "travel": null,
+      "trains": [
+        { "line": "GR", "destination": "GRANITE POINT", "min": "11", "sure": true, "endsBefore": null },
+        { "line": "GR", "destination": "GRANITE POINT", "min": "35", "sure": true, "endsBefore": null }
+      ],
+      "delays": [
+        {
+          "lines": ["GR", "YL"],
+          "description": "Service is adjusted on weekends while crews replace rail between two stations."
+        }
+      ]
+    }
+  ],
+  "live": {
+    "id": 2,
+    "name": null,
+    "from": "Opal Terrace",
+    "to": "Glimmer Heights",
+    "legs": [
+      { "lines": ["GR"], "stops": ["Opal Terrace", "Granite Junction", "Thistle Point", "Willow Row", "Kelp Common"] },
+      { "lines": ["RD"], "stops": ["Kelp Common", "Umber Mills", "Glimmer Heights"] }
+    ],
+    "endsLine": false,
+    "changes": ["Kelp Common"],
+    "travel": null,
+    "trains": [
+      { "line": "GR", "destination": "GRANITE POINT", "min": "11", "sure": true, "endsBefore": null },
+      { "line": "GR", "destination": "GRANITE POINT", "min": "35", "sure": true, "endsBefore": null }
+    ],
+    "delays": [
+      {
+        "lines": ["GR", "YL"],
+        "description": "Service is adjusted on weekends while crews replace rail between two stations."
+      }
+    ],
+    "before": [],
+    "after": ["Wren Row"],
+    "trips": ["trip-19", "trip-20"],
+    "moving": [
+      { "id": "trip-18", "calls": [[3, 0], [4, 300]] },
+      { "id": "trip-19", "calls": [[0, 660], [1, 960], [2, 1320], [3, 1440], [4, 1740]] },
+      { "id": "trip-20", "calls": [[0, 2100], [1, 2400], [2, 2700], [3, 2940], [4, 3240]] }
+    ]
+  }
+}

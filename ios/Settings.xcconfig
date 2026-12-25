@@ -1,0 +1,24 @@
+// Settings for every part of the app. What belongs to one person, such as an Apple team, goes in Local.xcconfig, which
+// git ignores: DEVELOPMENT_TEAM = ..., and APP_ID = ... if that team cannot use this one.
+APP_ID = com.korabeland.two-minutes-out
+DEVELOPMENT_TEAM =
+#include? "Local.xcconfig"
+
+MARKETING_VERSION = 1.0
+CURRENT_PROJECT_VERSION = 1
+IPHONEOS_DEPLOYMENT_TARGET = 26.0
+TARGETED_DEVICE_FAMILY = 1
+SDKROOT = iphoneos
+SUPPORTED_PLATFORMS = iphoneos iphonesimulator
+SUPPORTS_MACCATALYST = NO
+SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO
+SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO
+
+SWIFT_VERSION = 6.0
+SWIFT_EMIT_LOC_STRINGS = NO
+SWIFT_TREAT_WARNINGS_AS_ERRORS = YES
+GENERATE_INFOPLIST_FILE = YES
+ENABLE_USER_SCRIPT_SANDBOXING = YES
+CODE_SIGN_STYLE = Automatic
+// A simulated iPhone needs no signature, so nothing there asks for a certificate or the Keychain.
+CODE_SIGNING_ALLOWED[sdk=iphonesimulator*] = NO

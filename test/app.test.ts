@@ -3,9 +3,11 @@
 // shows its own message, and that the key never reaches the browser. From the map design: a route has
 // the owner's own name, its stations in riding order, and on its own screen the trains that are moving.
 // From the ask to end a lost phone's sign-in: its passkey and every sign-in that may be its own go, the
-// device that asks stays, and a sign-in from before this was built can be ended as well.
+// device that asks stays, and a sign-in from before this was built can be ended as well. From the iPhone app's
+// plan: it reads the server's own reply, so a change of that format must not pass unnoticed.
 import { abortAllDurableObjects, env, runInDurableObject, SELF } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import sample from '../ios/Tests/board.json';
 import { SESSION_LIFE, type Env } from '../src/store';
 import { madeUpWmata } from './recorded';
 import { tripFeed } from './trips';
@@ -440,6 +442,16 @@ describe('saved routes', () => {
     const drawn = (await (await call('way?from=A03&to=F04')).json()) as any;
     expect(drawn.legs).toEqual(route.legs);
     expect((await call('way?from=A03&to=Z99')).status).toBe(404);
+  });
+
+  // The iPhone app has only these fields to go by, and its own tests read the same sample.
+  it('answer in the format the iPhone app reads', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    await call('routes', 'POST', { from: 'A01', to: 'C15', name: 'Errands' });
+    const { routes } = (await (await call('routes', 'POST', { from: 'E10', to: 'B08' })).json()) as any;
+    const reply = await (await call(`board?live=${routes[1].id}`)).json();
+    const some = (route: object) => ({ ...route, id: expect.any(Number) });
+    expect(reply).toMatchObject({ ...sample, routes: sample.routes.map(some), live: some(sample.live) });
   });
 
   describe('opened on their own screen', () => {

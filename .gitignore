@@ -7,3 +7,7 @@ public/index.html
 public/friend.html
 public/manifest.webmanifest
 public/count.js
+ios/Local.xcconfig
+ios/build/
+xcuserdata/
+*.xcresult

@@ -1,0 +1,55 @@
+name: iPhone app
+
+# Builds the iPhone app and runs its tests in a simulated iPhone, unsigned and
+# with made-up trains. GitHub's standard Mac is free for a public repository.
+#
+# It runs when the app changes. That covers the format of `/api/board` too: the
+# sample of it in `ios/Tests/board.json` is held to the real server by the web
+# checks, so a new format cannot pass those without a change in `ios/`.
+on:
+  pull_request:
+    paths: &paths
+      - ios/**
+      - app-name.json
+      - .github/workflows/iphone.yml
+  push:
+    branches: [main]
+    paths: *paths
+
+permissions:
+  contents: read
+
+jobs:
+  iphone:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Start a simulated iPhone
+        run: |
+          phone=$(xcrun simctl create Check 'iPhone 17')
+          xcrun simctl bootstatus "$phone" -b
+          echo "phone=$phone" >> "$GITHUB_ENV"
+      # iOS on this slow Mac is at times too late for the three journeys left out
+      # here, with nothing wrong in the app. They run on a faster Mac before each
+      # merge, as "GitHub checks" in AGENTS.md says.
+      - name: Build and test all but three journeys
+        run: >
+          xcodebuild test -quiet
+          -project ios/TwoMinutesOut.xcodeproj -scheme TwoMinutesOut
+          -destination "platform=iOS Simulator,id=$phone"
+          -parallel-testing-enabled NO
+          -skip-testing:UITests/LockScreenTests
+          -skip-testing:UITests/ScreensTests/testCanBeReadByEveryone
+          -resultBundlePath iphone.xcresult
+      # Its pictures show what the simulated iPhone did.
+      - name: Keep the result of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: iphone-result
+          path: iphone.xcresult
+          if-no-files-found: ignore
+          retention-days: 7
