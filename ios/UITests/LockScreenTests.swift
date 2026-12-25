@@ -27,10 +27,10 @@ final class LockScreenTests: Journey {
     showWork()
 
     XCUIDevice.shared.press(.home)
-    sleep(2)
+    // Beside the camera only: the app's own screen says it too, and stays drawn for a moment.
+    try see(drawn: "4 min", top: 0.07)
     picture("island")
     phone.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.035)).press(forDuration: 1.2)
-    try see(drawn: "4 min")
     try see(drawn: "Green Line to Branch Av", inside: true)
     picture("island-open")
 
@@ -62,12 +62,11 @@ final class LockScreenTests: Journey {
     picture("shown")
   }
 
+  /// Leaves iOS's question under the card, whether the app may show it, without an answer. The answer makes iOS start the
+  /// closed app, and a start that takes a busy Mac longer than iOS allows fails the journey.
   private func closeAndLock() {
     app.terminate()
     pressLockButton()
     pressLockButton()
-    // iOS asks once whether the app may show its card, below the card.
-    let allow = phone.buttons.matching(NSPredicate(format: "label IN {'Allow', 'Always Allow'}")).firstMatch
-    if allow.waitForExistence(timeout: 3) { allow.tap() }
   }
 }

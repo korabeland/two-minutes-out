@@ -43,21 +43,22 @@ class Journey: XCTestCase {
   }
 
   /// The words that stand on the screen, read from a picture of it. What iOS tells a test about a card or the space
-  /// beside the camera can be newer than what it has drawn there.
-  func drawn() throws -> [String] {
+  /// beside the camera can be newer than what it has drawn there. `top` is how much of the screen's height to read.
+  func drawn(top: Double = 1) throws -> [String] {
     let request = VNRecognizeTextRequest()
     request.usesLanguageCorrection = false
+    request.regionOfInterest = CGRect(x: 0, y: 1 - top, width: 1, height: top)
     try VNImageRequestHandler(cgImage: XCUIScreen.main.screenshot().image.cgImage!).perform([request])
     return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string.replacing("O min", with: "0 min") }
   }
 
   /// Waits until one of `words` is drawn, as the last on its line or, for `inside`, anywhere on it. The reader often
-  /// takes neighbours for one line, as in “12:01 last known”.
-  func see(drawn words: String..., inside: Bool = false, within seconds: TimeInterval = 15, line: UInt = #line) throws {
+  /// takes neighbours for one line, as in “12:01 last known”. GitHub's Mac has taken 14 seconds to draw a card.
+  func see(drawn words: String..., inside: Bool = false, top: Double = 1, within seconds: TimeInterval = 45, line: UInt = #line) throws {
     let end = Date.now + seconds
     var last: [String] = []
     repeat {
-      last = try drawn()
+      last = try drawn(top: top)
       if last.contains(where: { text in words.contains { inside ? text.contains($0) : " \(text)".hasSuffix(" \($0)") } }) { return }
       Thread.sleep(forTimeInterval: 1)
     } while Date.now < end
