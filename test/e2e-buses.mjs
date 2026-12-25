@@ -14,7 +14,15 @@ import { KEY, CODE, origin, until, serve, bodies, IPHONE, device, signIn, sees, 
 try {
   // Bus stops, beside a route this half saves itself. Metro is told from here what to leave unanswered.
   await serve({ WMATA_API_KEY: KEY, SETUP_CODE: `${CODE}-3` });
-  const metro = (what = '') => fetch(`${origin}/made-up?${what}`);
+  // Start at 11:45 local time so the timetable and last-known checks always hit a four-digit clock hour (12:xx), whatever hour the run starts.
+  const now = Date.now();
+  const start = new Date(now);
+  start.setHours(11, 45, 0, 0);
+  if (start.getTime() < now) start.setDate(start.getDate() + 1);
+  let ahead = start.getTime() - now;
+  // Always send `ahead`, because /made-up reads a missing parameter as 0.
+  const metro = (what = '') => fetch(`${origin}/made-up?${what}${what ? '&' : ''}ahead=${ahead}`);
+  await metro();
   const rider = await device(IPHONE);
   const { page } = rider;
   /** The name and value of each count this page sends. */
@@ -22,12 +30,11 @@ try {
   page.on('request', (request) => {
     if (request.url().endsWith('/api/count')) sent.push(...JSON.parse(request.postData()).n.map(([name, value]) => `${name} ${value}`));
   });
-  await page.clock.install();
-  let ahead = 0;
+  await page.clock.install({ time: start.getTime() });
   /** Lets time go by, for the page and for the Worker, with Metro as `what` has it from then on. */
   const pass = async (ms, what = '') => {
     ahead += ms;
-    await metro(`${what}&ahead=${ahead}`);
+    await metro(what);
     await page.clock.fastForward(ms);
   };
   await page.goto(origin);
@@ -212,6 +219,9 @@ try {
   await page.goBack();
   await shows(page, new RegExp(`^Work\\. D50 to L'Enfant Plaza, ${TIME}, the last known time`));
   await soundInAll(page, '33-last-known');
+  await page.setViewportSize({ width: 320, height: 700 });
+  await soundInAll(page, '33-narrow-last-known');
+  await page.setViewportSize({ width: 390, height: 844 });
 
   // Metro drops a stop from its list. The answer that finds the list a day old still comes from it, and the new one is
   // read meanwhile.
