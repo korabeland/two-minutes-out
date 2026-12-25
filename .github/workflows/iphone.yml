@@ -15,8 +15,11 @@ on:
       - app-name.json
       - page/iphone.html
       - public/iphone.js
+      - test/fixtures/**
       - test/moving-trains.ts
       - test/recorded-worker.ts
+      - test/recorded.ts
+      - test/trips.ts
       - .github/workflows/iphone.yml
   push:
     branches: [main]

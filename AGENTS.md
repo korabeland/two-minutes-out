@@ -15,7 +15,7 @@ Needs Node 24 and, for the browser journey, Google Chrome. The iPhone app needs 
 | Run locally on made-up test data | `npx wrangler dev test/recorded-worker.ts --var WMATA_API_KEY:any --var SETUP_CODE:LOCAL --var TRAINS:moving` |
 | Publish | Merge to `main` (see “Publishing”) |
 | Open the iPhone app | Run locally as above, `open ios/TwoMinutesOut.xcodeproj`, choose a simulated iPhone, then Run (see “Trying the iPhone app”) |
-| Test the iPhone app | Run locally as above, then `xcodebuild test -project ios/TwoMinutesOut.xcodeproj -scheme TwoMinutesOut -parallel-testing-enabled NO -destination 'platform=iOS Simulator,name=iPhone 17'` (about 8 minutes) |
+| Test the iPhone app | Run locally as above, then `xcodebuild test -project ios/TwoMinutesOut.xcodeproj -scheme TwoMinutesOut -parallel-testing-enabled NO -destination 'platform=iOS Simulator,name=iPhone 17'` (about 9 minutes) |
 
 There is no separate build step. Before it runs or publishes, Wrangler runs `scripts/build.mjs`, which writes the libraries the page uses, `index.html`, `friend.html`, `iphone.html`, the manifest and a minified `count.js` into `public/`. Edit the sources in `page/`. The first two pages come from `page/index.html`: what stands between `<!--owner-->` and `<!--/owner-->` is only on the owner's page, and `friend` marks a friend's.
 
@@ -25,7 +25,7 @@ The app's displayed name is only in `app-name.json`, for the iPhone app too. The
 
 GitHub Actions runs `npm run check` on every pull request and on pushes to `main`, from `.github/workflows/checks.yml`. It runs on GitHub's free standard runner with read-only repository permissions and no secrets, so it uses the made-up test key and made-up replies in `test/fixtures/`. Pull requests from forks get the same checks with the same limits.
 
-The iPhone app has its own workflow, `.github/workflows/iphone.yml`, on GitHub's free standard Mac with Xcode 27. It runs when `ios/`, `app-name.json`, the page the app signs in on or the made-up server its tests use changes, in a simulated iPhone, without an Apple certificate and without secrets. It starts that server on the same Mac. Nothing publishes the iPhone app.
+The iPhone app has its own workflow, `.github/workflows/iphone.yml`, on GitHub's free standard Mac with Xcode 27. It runs when `ios/`, `app-name.json`, the page the app signs in on or the made-up trains its tests use change, in a simulated iPhone, without an Apple certificate and without secrets. It runs the server on them on the same Mac. Nothing publishes the iPhone app.
 
 GitHub leaves out three of the iPhone app's journeys, because iOS on its slow Mac is at times too late for them: both in `LockScreenTests.swift`, and `testCanBeReadByEveryone`, Apple's own check that every screen can be read. So a green check there does not show that the Lock Screen works. Before merging a change that this workflow runs on, run “Test the iPhone app” on a Mac of your own at the version to be merged, and write in the pull request that all of it passed. Without that, do not merge.
 
