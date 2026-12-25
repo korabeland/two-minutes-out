@@ -86,8 +86,9 @@ In a simulated iPhone the app reads the server at `http://localhost:8787`, the l
 
 1. Start the local copy, with the command in the table above.
 2. In the Simulator's menu choose Features > Face ID > Enrolled.
-3. In the simulated iPhone's Safari open `http://localhost:8787`, choose “Use a setup code”, type `LOCAL` and save the passkey. When it asks for Face ID, choose Features > Face ID > Matching Face. Then save a route.
-4. Run the app from Xcode, choose “Sign in with Face ID”, and match the face again.
+3. In the simulated iPhone's Safari open `http://localhost:8787`, choose “Set up sign-in”, type `LOCAL` as the setup code and create the passkey. When it asks for Face ID, choose Features > Face ID > Matching Face. The page then says “Sign in” again: Safari keeps no sign-in of an `http` address, so routes cannot be saved there.
+4. Save three routes by opening `http://localhost:8787/made-up/sign-in?token=none&routes=F04-F10:Work,A03-B03:Gym,C04-K02:Dinner` in any browser. It answers “set”, and signs out every device. For an account without routes, leave this out.
+5. Run the app from Xcode, choose “Sign in with Face ID”, and match the face again.
 
 ## Rules
 
