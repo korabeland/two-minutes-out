@@ -19,8 +19,8 @@ export interface SavedStop {
   after: number;
 }
 /** A corner's name, then each stop there with its number and buses. */
-export type Corner = [string, [string, string[]][]];
-export interface Coming {
+type Corner = [string, [string, string[]][]];
+interface Coming {
   bus: string;
   destination: string | null;
   /** Unix seconds. */
@@ -66,7 +66,7 @@ const eastern = new Intl.DateTimeFormat('en-CA', {
 });
 
 /** The Eastern clock at an instant, as YYYY-MM-DDTHH:MM:SS. */
-export function easternClock(ms: number): string {
+function easternClock(ms: number): string {
   const part = Object.fromEntries(eastern.formatToParts(ms).map((p) => [p.type, p.value]));
   return `${part.year}-${part.month}-${part.day}T${part.hour}:${part.minute}:${part.second}`;
 }

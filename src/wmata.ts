@@ -1,6 +1,6 @@
 // Every read of WMATA's data goes through here. No screen code.
 
-export type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
+type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
 
 export interface Station {
   code: string;
@@ -23,13 +23,13 @@ export interface Prediction {
   /** WMATA's "Group": a track, except where a line ends, where one train may be listed under both. */
   platform: string | null;
 }
-export interface Incident {
+interface Incident {
   id: string;
   lines: string[];
   description: string;
   updated: string;
 }
-export interface ElevatorOutage {
+interface ElevatorOutage {
   station: string;
   location: string;
   returns: string | null;
@@ -39,7 +39,7 @@ export interface TravelInfo {
   peakFare: number;
   offPeakFare: number;
 }
-export interface StopTime {
+interface StopTime {
   station: string;
   /** Unix seconds. */
   arrival: number | null;
@@ -49,12 +49,6 @@ export interface TripUpdate {
   tripId: string;
   vehicleId: string | null;
   stops: StopTime[];
-}
-export interface VehiclePosition {
-  tripId: string;
-  vehicleId: string | null;
-  station: string | null;
-  timestamp: number | null;
 }
 
 export interface BusStop {
@@ -243,11 +237,6 @@ export class Wmata {
       throw new WmataError('unavailable');
     }
   }
-
-  async vehiclePositions(): Promise<VehiclePosition[]> {
-    const response = await this.get('gtfs/rail-gtfsrt-vehiclepositions.pb');
-    return parseVehiclePositions(new Uint8Array(await response.arrayBuffer()));
-  }
 }
 
 // A reader for the few GTFS real-time fields used here, to avoid shipping a protobuf runtime.
@@ -303,16 +292,16 @@ const sub = (list: Field[], number: number) => {
 /** WMATA names platforms like PF_A15_C; the middle part is the station code. */
 const stationOfStop = (stop: string | null) => (stop ? (/^PF_([A-Z]\d{2})_/.exec(stop)?.[1] ?? stop) : null);
 
-/** The entities of one kind: 3 is a trip update, 4 a vehicle position. */
-function entities(data: Uint8Array, kind: 3 | 4): Field[][] {
+/** The trip updates of a feed: each entity's field 3. */
+function entities(data: Uint8Array): Field[][] {
   return fields(data)
     .filter((f) => f.number === 2)
-    .flatMap((entity) => fields(entity.bytes).filter((f) => f.number === kind))
+    .flatMap((entity) => fields(entity.bytes).filter((f) => f.number === 3))
     .map((f) => fields(f.bytes));
 }
 
 export function parseTripUpdates(data: Uint8Array): TripUpdate[] {
-  return entities(data, 3).map((update) => ({
+  return entities(data).map((update) => ({
     tripId: text(sub(update, 1), 1) ?? '',
     vehicleId: text(sub(update, 3), 1),
     stops: update
@@ -325,15 +314,6 @@ export function parseTripUpdates(data: Uint8Array): TripUpdate[] {
           departure: one(sub(stop, 3), 2)?.int ?? null,
         };
       }),
-  }));
-}
-
-export function parseVehiclePositions(data: Uint8Array): VehiclePosition[] {
-  return entities(data, 4).map((vehicle) => ({
-    tripId: text(sub(vehicle, 1), 1) ?? '',
-    vehicleId: text(sub(vehicle, 8), 1),
-    station: stationOfStop(text(vehicle, 7)),
-    timestamp: one(vehicle, 5)?.int ?? null,
   }));
 }
 

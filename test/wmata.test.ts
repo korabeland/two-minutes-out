@@ -3,8 +3,7 @@
 // destination or line. Expected values were read from the test data with a separate reader.
 import { describe, expect, it } from 'vitest';
 import tripUpdates from './fixtures/trip-updates.bin';
-import vehiclePositions from './fixtures/vehicle-positions.bin';
-import { parseTripUpdates, parseVehiclePositions, Wmata, WmataError } from '../src/wmata';
+import { parseTripUpdates, Wmata, WmataError } from '../src/wmata';
 import { madeUpWmata } from './recorded';
 
 const wmata = new Wmata('test-metro-key', madeUpWmata);
@@ -21,11 +20,6 @@ describe('the real-time rail feeds', () => {
     ]);
   });
 
-  it('give each vehicle its trip, station and time', () => {
-    const vehicles = parseVehiclePositions(new Uint8Array(vehiclePositions));
-    expect(vehicles).toHaveLength(74);
-    expect(vehicles[1]).toEqual({ tripId: '50827745_78843', vehicleId: '858', station: 'F03', timestamp: 1797933618 });
-  });
 });
 
 describe('the JSON feeds', () => {

@@ -8,7 +8,7 @@ export interface Coming {
   serves: 'yes' | 'short' | 'no' | 'unknown';
 }
 
-export interface Moving {
+interface Moving {
   id: string;
   /**
    * The train's coming calls: which station of the drawing, and in how many seconds.

@@ -2,7 +2,7 @@
 import predictions from './fixtures/predictions.json';
 import standardRoutes from './fixtures/standard-routes.json';
 
-export interface MadeUpTrip {
+interface MadeUpTrip {
   id: string;
   /** Station code and minutes from now. */
   calls: [station: string, minutes: number][];
