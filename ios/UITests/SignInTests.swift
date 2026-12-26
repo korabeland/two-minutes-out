@@ -51,9 +51,16 @@ final class SignInTests: Journey {
     try see(drawn: "Add Passkey", "Use Passkey")
     waitUntilStill()
     goOn.tap()
-    // The phone starts to look a moment later, and takes no notice of a face before that.
+    // iOS 27 gives its Face ID screen 5 seconds to come. On a slow Mac it comes later, and then iOS stops looking, gives
+    // the button back and waits to be asked again. iOS 26 looks from the prompt itself, which has no such button.
+    let givenBack = goOn.buttons.matching(NSPredicate(format: "enabled == true")).firstMatch
     let end = Date.now + patience
-    repeat { notify_post("com.apple.BiometricKit_Sim.pearl.match") } while !goOn.waitForNonExistence(timeout: 1) && Date.now < end
+    while Date.now < end {
+      // The phone starts to look a moment after the tap, and takes no notice of a face before that.
+      notify_post("com.apple.BiometricKit_Sim.pearl.match")
+      if goOn.waitForNonExistence(timeout: 1) { return }
+      if givenBack.exists { givenBack.tap() }
+    }
   }
 
   private func waitUntilStill() {
