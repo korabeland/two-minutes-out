@@ -1,6 +1,6 @@
 // Every read of WMATA's data goes through here. No screen code.
 
-export type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
+type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
 
 export interface Station {
   code: string;
@@ -23,13 +23,13 @@ export interface Prediction {
   /** WMATA's "Group": a track, except where a line ends, where one train may be listed under both. */
   platform: string | null;
 }
-export interface Incident {
+interface Incident {
   id: string;
   lines: string[];
   description: string;
   updated: string;
 }
-export interface ElevatorOutage {
+interface ElevatorOutage {
   station: string;
   location: string;
   returns: string | null;
@@ -39,7 +39,7 @@ export interface TravelInfo {
   peakFare: number;
   offPeakFare: number;
 }
-export interface StopTime {
+interface StopTime {
   station: string;
   /** Unix seconds. */
   arrival: number | null;
@@ -50,7 +50,7 @@ export interface TripUpdate {
   vehicleId: string | null;
   stops: StopTime[];
 }
-export interface VehiclePosition {
+interface VehiclePosition {
   tripId: string;
   vehicleId: string | null;
   station: string | null;
@@ -242,11 +242,6 @@ export class Wmata {
     } catch {
       throw new WmataError('unavailable');
     }
-  }
-
-  async vehiclePositions(): Promise<VehiclePosition[]> {
-    const response = await this.get('gtfs/rail-gtfsrt-vehiclepositions.pb');
-    return parseVehiclePositions(new Uint8Array(await response.arrayBuffer()));
   }
 }
 
