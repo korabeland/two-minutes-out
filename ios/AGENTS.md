@@ -1,6 +1,6 @@
 # The iPhone app
 
-`ios/` holds the start of an iPhone app for Two Minutes Out. It signs in with the owner's passkey and shows their saved routes, one route's trains and a count on the Lock Screen, all read from the same server. The web app's guidance is in the root `AGENTS.md`.
+`ios/` holds the start of an iPhone app for Two Minutes Out. It signs in with the owner's passkey and shows their saved routes, one route's trains and a count on the Lock Screen, all read from the same server. The web app's guidance is in the root `AGENTS.md`, and its Rules, Secrets and app-name notes bind this app too, so read them before iPhone work.
 
 ## Build and test
 

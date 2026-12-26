@@ -2,7 +2,7 @@
 
 A private web app for one person, the owner, and the friends they send a private link, on Cloudflare's free Workers plan. It saves Metrorail routes and shows the next trains, rail delays and elevator outages for each. It also saves Metrobus stops and shows the next buses at each.
 
-`ios/` holds the start of an iPhone app. Its guidance is in `ios/AGENTS.md`, which the iPhone app's own work reads, not this file.
+`ios/` holds the start of an iPhone app. Its own guidance is in `ios/AGENTS.md`, and the Rules, Secrets and app-name notes in this file bind the iPhone app too.
 
 ## Build, test, publish
 
@@ -99,4 +99,4 @@ The owner makes one private link in Settings, under “Share with a friend”, a
 - `test/trips.ts` makes up trains that never leave, while `test/moving-trains.ts` moves them with the clock, as `TRAINS:moving` does.
 - `scripts/check.mjs` runs `npm run check`'s four parts side by side. The browser journey is two halves, `test/e2e-routes.mjs` and `test/e2e-buses.mjs`. Each has its own Worker, port and stored data, and signs in on its own new device, so a failure in one does not touch the other.
 - `test/recorded-worker.ts` is the app on made-up replies. Its `/made-up` address chooses what stops answering, for example `/made-up?down=bus-gtfsrt`, and it is not in the published app.
-- `promo/` is the source of the promo video. It is no part of the app and is not published with it.
+- `promo/` is the source of the promo video. It is no part of the app and is not published with it. The finished video is not kept here.
