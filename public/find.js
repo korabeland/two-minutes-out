@@ -67,7 +67,7 @@ export function find(indexed, typed) {
 }
 
 /** The longest name a saved stop may have, as the server has it. */
-export const LONGEST = 18;
+const LONGEST = 18;
 /** A name to begin with: the first street of the corner, without its house number and quadrant, and "bus". */
 export function nameFor(corner) {
   const street = corner

@@ -76,7 +76,7 @@ export function track(points, radius) {
 }
 
 /** The point at a share, 0 to 1, of the way along `points`. */
-export function along(points, share) {
+function along(points, share) {
   const sides = lengths(points);
   let left = sides.reduce((sum, side) => sum + side, 0) * share;
   let i = 0;
