@@ -50,12 +50,6 @@ export interface TripUpdate {
   vehicleId: string | null;
   stops: StopTime[];
 }
-interface VehiclePosition {
-  tripId: string;
-  vehicleId: string | null;
-  station: string | null;
-  timestamp: number | null;
-}
 
 export interface BusStop {
   id: string;
@@ -298,16 +292,16 @@ const sub = (list: Field[], number: number) => {
 /** WMATA names platforms like PF_A15_C; the middle part is the station code. */
 const stationOfStop = (stop: string | null) => (stop ? (/^PF_([A-Z]\d{2})_/.exec(stop)?.[1] ?? stop) : null);
 
-/** The entities of one kind: 3 is a trip update, 4 a vehicle position. */
-function entities(data: Uint8Array, kind: 3 | 4): Field[][] {
+/** The trip updates of a feed: each entity's field 3. */
+function entities(data: Uint8Array): Field[][] {
   return fields(data)
     .filter((f) => f.number === 2)
-    .flatMap((entity) => fields(entity.bytes).filter((f) => f.number === kind))
+    .flatMap((entity) => fields(entity.bytes).filter((f) => f.number === 3))
     .map((f) => fields(f.bytes));
 }
 
 export function parseTripUpdates(data: Uint8Array): TripUpdate[] {
-  return entities(data, 3).map((update) => ({
+  return entities(data).map((update) => ({
     tripId: text(sub(update, 1), 1) ?? '',
     vehicleId: text(sub(update, 3), 1),
     stops: update
@@ -320,15 +314,6 @@ export function parseTripUpdates(data: Uint8Array): TripUpdate[] {
           departure: one(sub(stop, 3), 2)?.int ?? null,
         };
       }),
-  }));
-}
-
-export function parseVehiclePositions(data: Uint8Array): VehiclePosition[] {
-  return entities(data, 4).map((vehicle) => ({
-    tripId: text(sub(vehicle, 1), 1) ?? '',
-    vehicleId: text(sub(vehicle, 8), 1),
-    station: stationOfStop(text(vehicle, 7)),
-    timestamp: one(vehicle, 5)?.int ?? null,
   }));
 }
 
