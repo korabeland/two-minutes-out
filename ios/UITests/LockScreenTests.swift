@@ -17,17 +17,28 @@ final class LockScreenTests: Journey {
     try see(drawn: "0 min", "last known", within: 75)
     XCTAssertFalse(try drawn().contains { $0.contains("has left") }, "The train is only just due")
     picture("lock-due")
-    try see(drawn: "last known", within: 130)
-    XCTAssertFalse(try drawn().contains { $0.hasSuffix(" min") })
-    picture("lock-last-known")
 
-    try see(drawn: "train has left", inside: true, within: 75)
+    try see(drawn: "train has left", inside: true, within: 130)
     XCTAssertFalse(try drawn().contains { $0.contains("last known") || $0.contains("then ") })
     picture("lock-has-left")
     XCUIDevice.shared.press(.home)
     // Beside the camera only, where the app was before it closed.
     try see(drawn: "Gone", top: 0.07)
     picture("island-gone")
+  }
+
+  /// A train due well after the card goes old, so that the card is seen to say "last known" while its train is still
+  /// coming: iOS may be 75 seconds late with that, which on a nearer train is after the train has left.
+  func testSaysLastKnownUntilItsTrainHasLeft() throws {
+    try open(firstTrainAt: 390)
+    showWork()
+    closeAndLock()
+    try see(drawn: "last known", within: 420)
+    XCTAssertFalse(try drawn().contains { $0.hasSuffix(" min") || $0.contains("has left") })
+    picture("lock-last-known")
+    try see(drawn: "train has left", inside: true, within: 180)
+    XCTAssertFalse(try drawn().contains { $0.contains("last known") || $0.contains("then ") })
+    picture("lock-old-has-left")
   }
 
   func testChecksAgainWithoutOpeningTheApp() throws {

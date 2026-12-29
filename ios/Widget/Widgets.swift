@@ -131,6 +131,8 @@ private struct Gone: View {
     Text("Gone")
       .font(.system(size: size, weight: .bold))
       .foregroundStyle(line == nil ? Color.ink : .line(line))
+      .lineLimit(1)
+      .minimumScaleFactor(0.6)
   }
 }
 
