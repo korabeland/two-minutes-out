@@ -9,13 +9,13 @@ Needs a Mac with Xcode 27 and a simulated iPhone on iOS 26 or later. Run the loc
 | Do | Command |
 | --- | --- |
 | Open the iPhone app | Run locally as above, `open ios/TwoMinutesOut.xcodeproj`, choose a simulated iPhone, then Run (see “Trying the iPhone app”) |
-| Test the iPhone app | Run locally as above, then `xcodebuild test -project ios/TwoMinutesOut.xcodeproj -scheme TwoMinutesOut -parallel-testing-enabled NO -destination 'platform=iOS Simulator,name=iPhone 17'` (about 9 minutes) |
+| Test the iPhone app | Run locally as above, then `xcodebuild test -project ios/TwoMinutesOut.xcodeproj -scheme TwoMinutesOut -parallel-testing-enabled NO -destination 'platform=iOS Simulator,name=iPhone 17'` (about 17 minutes) |
 
 ## GitHub checks for the iPhone app
 
 The iPhone app has its own workflow, `.github/workflows/iphone.yml`, on GitHub's free standard Mac with Xcode 27. It runs when `ios/`, `app-name.json`, the page the app signs in on (`page/iphone.html`, `public/iphone.js`) or the made-up trains its tests use change, in a simulated iPhone, without an Apple certificate and without secrets. It runs the server on them on the same Mac. Nothing publishes the iPhone app.
 
-GitHub leaves out three of the iPhone app's journeys, because iOS on its slow Mac is at times too late for them: both in `LockScreenTests.swift`, and `testCanBeReadByEveryone`, Apple's own check that every screen can be read. So a green check there does not show that the Lock Screen works. Before merging a change that this workflow runs on, run “Test the iPhone app” on a Mac of your own at the version to be merged, and write in the pull request that all of it passed. Without that, do not merge.
+GitHub leaves out four of the iPhone app's journeys, because iOS on its slow Mac is at times too late for them: all three in `LockScreenTests.swift`, and `testCanBeReadByEveryone`, Apple's own check that every screen can be read. So a green check there does not show that the Lock Screen works. Before merging a change that this workflow runs on, run “Test the iPhone app” on a Mac of your own at the version to be merged, and write in the pull request that all of it passed. Without that, do not merge.
 
 `ios/Tests/board.json` is the reply of `/api/board` as the iPhone app reads it. `test/app.test.ts` holds it to the real server and the iPhone tests read it, so when that reply changes, change the sample and the app with it.
 
@@ -41,7 +41,7 @@ In a simulated iPhone the app reads the server at `http://localhost:8787`, the l
 - Apple's own components only, no outside libraries, iOS 26 or later.
 - Never commit an Apple team ID, a certificate, a signing profile, a device identifier or a personal Xcode file. An Apple team goes in `ios/Local.xcconfig`, which git ignores, as `DEVELOPMENT_TEAM = ...`. Xcode writes the team into the project file when it is chosen on screen, so do not choose it there.
 - Trains only. No Ride button, ride records, location, notifications, ads or train history. Routes are added and changed in the web app.
-- iOS counts the Lock Screen's minutes by itself, and nothing can correct a locked phone but ↻. iOS switches the card to “last known” up to 75 seconds late, so what the card shows until then must stay true.
+- iOS counts the Lock Screen's minutes by itself, and nothing can correct a locked phone but ↻. iOS switches the card to “last known” up to 75 seconds late, so what the card shows until then must stay true. A minute after its train is due the card says the train has left, by a progress bar used as a mask (`until` in `ios/Widget/Widgets.swift`): the one change iOS makes at a chosen time without the app.
 
 ## Layout
 
