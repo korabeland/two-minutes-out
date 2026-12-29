@@ -4,8 +4,8 @@ import XCTest
 /// says "last known", and ↻ checks again without opening the app. Only iOS itself can show that it does.
 final class LockScreenTests: Journey {
   /// The screen stays on, as it does for a rider who watches it.
-  func testCountsToZeroThenSaysLastKnown() throws {
-    try open(firstTrainAt: 130)
+  func testCountsToZeroThenSaysLastKnown() async throws {
+    try await open(firstTrainAt: 130)
     showWork()
     closeAndLock()
     try see(drawn: "1 min", within: 130)
@@ -19,9 +19,9 @@ final class LockScreenTests: Journey {
     picture("lock-last-known")
   }
 
-  func testChecksAgainWithoutOpeningTheApp() throws {
+  func testChecksAgainWithoutOpeningTheApp() async throws {
     // The first train has left, and the next one is held four minutes away.
-    try open(firstTrainAt: -110)
+    try await open(firstTrainAt: -110)
     showWork()
 
     XCUIDevice.shared.press(.home)
@@ -45,9 +45,9 @@ final class LockScreenTests: Journey {
     picture("lock-after-check")
 
     // While the screen is off a minute passes, counted from the check, which a busy Mac can make late.
-    try stopMetro()
+    try await stopMetro()
     pressLockButton()
-    Thread.sleep(until: .now + 60)
+    try await Task.sleep(for: .seconds(60))
     pressLockButton()
     try see(drawn: "3 min", within: 5)
     again.tap()
