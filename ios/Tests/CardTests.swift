@@ -10,6 +10,14 @@ struct CardTests {
     #expect(card.goesOld == morning + seconds)
   }
 
+  @Test("says its train has left when the app's own screens drop it, and not before", arguments: ["3", "BRD"])
+  func hasLeft(minutes: String) throws {
+    let read = reading([("a", minutes)])
+    let left = try #require(NextTrain.ContentState(Moment(read, at: morning)).leftAt)
+    #expect(!Moment(read, at: left - 1).trains.isEmpty)
+    #expect(Moment(read, at: left).trains.isEmpty)
+  }
+
   @Test("stays with its train when the train is late, by Metro's name for it or by its time", arguments: [true, false])
   func followsItsTrain(isNamed: Bool) {
     func name(_ trip: String) -> String? { isNamed ? trip : nil }
