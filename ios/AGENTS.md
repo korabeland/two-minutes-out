@@ -9,7 +9,7 @@ Needs a Mac with Xcode 27 and a simulated iPhone on iOS 26 or later. Run the loc
 | Do | Command |
 | --- | --- |
 | Open the iPhone app | Run locally as above, `open ios/TwoMinutesOut.xcodeproj`, choose a simulated iPhone, then Run (see “Trying the iPhone app”) |
-| Test the iPhone app | Run locally as above, then `xcodebuild test -project ios/TwoMinutesOut.xcodeproj -scheme TwoMinutesOut -parallel-testing-enabled NO -destination 'platform=iOS Simulator,name=iPhone 17'` (about 9 minutes) |
+| Test the iPhone app | Run locally as above, then `xcodebuild test -project ios/TwoMinutesOut.xcodeproj -scheme TwoMinutesOut -parallel-testing-enabled NO -destination 'platform=iOS Simulator,name=iPhone 17'` (about 10 minutes) |
 
 ## GitHub checks for the iPhone app
 
@@ -41,7 +41,7 @@ In a simulated iPhone the app reads the server at `http://localhost:8787`, the l
 - Apple's own components only, no outside libraries, iOS 26 or later.
 - Never commit an Apple team ID, a certificate, a signing profile, a device identifier or a personal Xcode file. An Apple team goes in `ios/Local.xcconfig`, which git ignores, as `DEVELOPMENT_TEAM = ...`. Xcode writes the team into the project file when it is chosen on screen, so do not choose it there.
 - Trains only. No Ride button, ride records, location, notifications, ads or train history. Routes are added and changed in the web app.
-- iOS counts the Lock Screen's minutes by itself, and nothing can correct a locked phone but ↻. iOS switches the card to “last known” up to 75 seconds late, so what the card shows until then must stay true.
+- iOS counts the Lock Screen's minutes by itself, and nothing can correct a locked phone but ↻. iOS switches the card to “last known” up to 75 seconds late, so what the card shows until then must stay true. A minute after its train is due the card says the train has left, by a progress bar used as a mask (`until` in `ios/Widget/Widgets.swift`): the one change iOS makes at a chosen time without the app.
 
 ## Layout
 
