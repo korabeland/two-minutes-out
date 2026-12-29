@@ -6,8 +6,8 @@ import XCTest
 /// it does.
 final class LockScreenTests: Journey {
   /// The screen stays on, as it does for a rider who watches it.
-  func testCountsToZeroThenSaysTheTrainHasLeft() throws {
-    try open(firstTrainAt: 130)
+  func testCountsToZeroThenSaysTheTrainHasLeft() async throws {
+    try await open(firstTrainAt: 130)
     showWork()
     closeAndLock()
     try see(drawn: "1 min", within: 130)
@@ -29,8 +29,8 @@ final class LockScreenTests: Journey {
 
   /// A train due well after the card goes old, so that the card is seen to say "last known" while its train is still
   /// coming: iOS may be 75 seconds late with that, which on a nearer train is after the train has left.
-  func testSaysLastKnownUntilItsTrainHasLeft() throws {
-    try open(firstTrainAt: 390)
+  func testSaysLastKnownUntilItsTrainHasLeft() async throws {
+    try await open(firstTrainAt: 390)
     showWork()
     closeAndLock()
     try see(drawn: "last known", within: 420)
@@ -41,9 +41,9 @@ final class LockScreenTests: Journey {
     picture("lock-old-has-left")
   }
 
-  func testChecksAgainWithoutOpeningTheApp() throws {
+  func testChecksAgainWithoutOpeningTheApp() async throws {
     // The first train has left, and the next one is held four minutes away.
-    try open(firstTrainAt: -110)
+    try await open(firstTrainAt: -110)
     showWork()
 
     XCUIDevice.shared.press(.home)
@@ -67,9 +67,9 @@ final class LockScreenTests: Journey {
     picture("lock-after-check")
 
     // While the screen is off a minute passes, counted from the check, which a busy Mac can make late.
-    try stopMetro()
+    try await stopMetro()
     pressLockButton()
-    Thread.sleep(until: .now + 60)
+    try await Task.sleep(for: .seconds(60))
     pressLockButton()
     try see(drawn: "3 min", within: 5)
     again.tap()

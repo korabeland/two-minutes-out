@@ -19,11 +19,11 @@ class Journey: XCTestCase {
 
   /// Opens the app, signed in and with three saved routes, on trains of which one leaves the first station of `work` in so
   /// many seconds.
-  func open(firstTrainAt: Int, _ more: [String] = []) throws {
+  func open(firstTrainAt: Int, _ more: [String] = []) async throws {
     let at = Date.now.timeIntervalSince1970 + Double(firstTrainAt)
     trains = "/made-up?first=F04:\(Int(at * 1000))"
-    try ask(trains)
-    try ask("/made-up/sign-in?token=\(Self.session)&routes=F04-F10:Work,A03-B03:Gym,C04-K02:Dinner")
+    try await ask(trains)
+    try await ask("/made-up/sign-in?token=\(Self.session)&routes=F04-F10:Work,A03-B03:Gym,C04-K02:Dinner")
     open(session: "__Host-session=\(Self.session)", more)
   }
 
@@ -35,13 +35,16 @@ class Journey: XCTestCase {
   private var trains = ""
 
   /// Metro stops answering the server, which goes on with the trains it read last for up to 15 seconds.
-  func stopMetro() throws {
-    try ask(trains + "&down=GetPrediction")
+  func stopMetro() async throws {
+    try await ask(trains + "&down=GetPrediction")
   }
 
   /// Tells the copy of the server what to do: see `test/recorded-worker.ts`.
-  func ask(_ path: String) throws {
-    XCTAssertEqual(try String(contentsOf: URL(string: Self.server + path)!, encoding: .utf8), "set")
+  func ask(_ path: String) async throws {
+    // Longer than URLSession's own 60 seconds: GitHub's Mac, when overloaded, has taken 89 to answer.
+    let request = URLRequest(url: URL(string: Self.server + path)!, timeoutInterval: 180)
+    let (answer, _) = try await URLSession.shared.data(for: request)
+    XCTAssertEqual(String(decoding: answer, as: UTF8.self), "set")
   }
 
   var signIn: XCUIElement { app.buttons["Sign in with Face ID"] }
