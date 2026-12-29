@@ -17,13 +17,17 @@ struct NextTrainCard: Widget {
           Spacer()
           Again()
         }
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-          Number(context: context, size: 38)
-          Known(context: context)
-          Spacer(minLength: 4)
-          Then(state: context.state)
+        VStack(alignment: .leading, spacing: 3) {
+          HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Number(context: context, size: 38)
+            Known(context: context)
+            Spacer(minLength: 4)
+            Then(state: context.state)
+          }
+          Track(state: context.state)
         }
-        Rest(context: context)
+        .until(context.state.leftAt, then: HasLeft(state: context.state, size: 26))
+        Checked(context: context)
       }
       .minutesAsOnSigns()
       .padding(EdgeInsets(top: 13, leading: 16, bottom: 12, trailing: 16))
@@ -35,7 +39,10 @@ struct NextTrainCard: Widget {
       DynamicIsland {
         // Only the number is short enough to stand beside the camera, and iOS cuts off what is higher than 160 points.
         DynamicIslandExpandedRegion(.leading) {
-          Number(context: context, size: 28).minutesAsOnSigns().padding(.leading, 6)
+          Number(context: context, size: 28)
+            .until(context.state.leftAt, then: Gone(size: 28))
+            .minutesAsOnSigns()
+            .padding(.leading, 6)
         }
         DynamicIslandExpandedRegion(.trailing) { Again().padding(.trailing, 2) }
         DynamicIslandExpandedRegion(.bottom) {
@@ -43,14 +50,19 @@ struct NextTrainCard: Widget {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
               LineName(state: context.state)
               Spacer(minLength: 4)
-              // Beside the end station there is room for only one of the two.
-              if context.isStale || context.state.here != nil || context.state.then == nil {
-                Known(context: context)
-              } else {
-                Then(state: context.state)
+              Group {
+                // Beside the end station there is room for only one of the two.
+                if context.isStale || context.state.here != nil || context.state.then == nil {
+                  Known(context: context)
+                } else {
+                  Then(state: context.state)
+                }
               }
+              // "then" is a clock time as old as the train's own.
+              .until(context.state.leftAt, then: EmptyView())
             }
-            Rest(context: context)
+            Track(state: context.state).until(context.state.leftAt, then: HasLeft(state: context.state, size: 17))
+            Checked(context: context)
           }
           .minutesAsOnSigns()
           .padding(.horizontal, 6)
@@ -94,6 +106,77 @@ private struct Again: View {
   }
 }
 
+/// Said outright, and never of a train that may still be coming. It points to no next train: a clock time here would be old by then too.
+private struct HasLeft: View {
+  var state: NextTrain.ContentState
+  var size: CGFloat
+
+  var body: some View {
+    if let due = state.due {
+      Text("The \(clock(due)) train has left")
+        .font(.system(size: size, weight: size > 20 ? .heavy : .semibold))
+        .foregroundStyle(Color.ink)
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+    }
+  }
+}
+
+/// The same where there is room for one word.
+private struct Gone: View {
+  var size: CGFloat
+  var line: String?
+
+  var body: some View {
+    Text("Gone")
+      .font(.system(size: size, weight: .bold))
+      .foregroundStyle(line == nil ? Color.ink : .line(line))
+      .lineLimit(1)
+      .minimumScaleFactor(0.6)
+  }
+}
+
+extension View {
+  /// Shows this until `date`, and `after` from then on. iOS makes the swap by itself, also with the app closed, when
+  /// nothing else can change the card: staleness has one date only, which is often long before the train's.
+  @ViewBuilder fileprivate func until(_ date: Date?, alignment: Alignment = .leading, then after: some View) -> some View {
+    if let date {
+      ZStack(alignment: alignment) {
+        mask { Switch(date: date, isBefore: true) }
+        // A mask hides only from the eye: VoiceOver would say this before it is so.
+        after.mask { Switch(date: date, isBefore: false) }.accessibilityHidden(true)
+      }
+    } else {
+      self
+    }
+  }
+}
+
+/// A mask that is all there on one side of `date` and not there on the other. A progress bar over a time range is one of
+/// the few things iOS goes on drawing by the clock.
+private struct Switch: View {
+  var date: Date
+  var isBefore: Bool
+
+  var body: some View {
+    ProgressView(timerInterval: date.addingTimeInterval(-1)...date, countsDown: isBefore) {
+      EmptyView()
+    } currentValueLabel: {
+      EmptyView()
+    }
+    .progressViewStyle(.linear)
+    .tint(.white)
+    // Far past the bar's round ends and its height, to cover all that lies under it.
+    .scaleEffect(x: 1.2, y: 20)
+    .background(.black)
+    // The bar's unfilled track is faint but not clear. This turns it black, and black in this mask hides.
+    .contrast(30)
+    .luminanceToAlpha()
+    // A new train's time must not glide over from the old one's.
+    .id(date)
+  }
+}
+
 /// The minutes, which iOS counts down, or the clock time where there is nothing to count to.
 private struct Number: View {
   var context: ActivityViewContext<NextTrain>
@@ -102,7 +185,7 @@ private struct Number: View {
   var body: some View {
     Group {
       if let due = context.state.due {
-        if context.isStale || context.state.here != nil { Text(clock(due)) } else { MinutesLeft(due: due) }
+        if context.isStale || context.state.here != nil { Text(clock(due)).accessibilityLabel("Due \(clock(due))") } else { MinutesLeft(due: due) }
       } else {
         Text("No times")
       }
@@ -136,14 +219,12 @@ private struct Then: View {
   }
 }
 
-/// The line that fills toward the station, and how old the check is.
-private struct Rest: View {
+/// How old the check is, and the rider's station.
+private struct Checked: View {
   var context: ActivityViewContext<NextTrain>
   private var state: NextTrain.ContentState { context.state }
 
   var body: some View {
-    if let due = state.due { Track(line: state.line, readAt: state.readAt, due: due) }
-
     HStack {
       if state.couldNotCheck {
         Text("Could not check, \(Text.minutes(since: state.readAt)) old").foregroundStyle(Color.warn)
@@ -161,20 +242,22 @@ private struct Rest: View {
 
 /// The line, which iOS itself fills until the train is due. The ring at its end is the rider's station.
 private struct Track: View {
-  var line: String?
-  var readAt: Date
-  var due: Date
+  var state: NextTrain.ContentState
 
   var body: some View {
+    if let due = state.due { bar(due) }
+  }
+
+  private func bar(_ due: Date) -> some View {
     HStack(spacing: -4) {
       // Ten minutes long, or longer for a train that is further away.
-      ProgressView(timerInterval: min(readAt, due.addingTimeInterval(-600))...due, countsDown: false) {
+      ProgressView(timerInterval: min(state.readAt, due.addingTimeInterval(-600))...due, countsDown: false) {
         EmptyView()
       } currentValueLabel: {
         EmptyView()
       }
       .progressViewStyle(.linear)
-      .tint(.line(line))
+      .tint(.line(state.line))
       .scaleEffect(y: 2.4)
       Circle().fill(Color.paper).strokeBorder(Color.ink, lineWidth: 5).frame(width: 25, height: 25)
     }
@@ -190,7 +273,11 @@ private struct Short: View {
   var body: some View {
     Group {
       if let due = context.state.due {
-        if context.isStale || context.state.here != nil { Text(clock(due)) } else { MinutesLeft(due: due, alignment: .trailing) }
+        if context.isStale || context.state.here != nil {
+          Text(clock(due)).accessibilityLabel("Due \(clock(due))")
+        } else {
+          MinutesLeft(due: due, alignment: .trailing)
+        }
       } else {
         Text("None")
       }
@@ -199,6 +286,7 @@ private struct Short: View {
     .foregroundStyle(Color.line(context.state.line))
     .lineLimit(1)
     .minimumScaleFactor(0.6)
+    .until(context.state.leftAt, alignment: .center, then: Gone(size: 16, line: context.state.line))
     .minutesAsOnSigns()
   }
 }

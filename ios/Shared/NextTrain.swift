@@ -25,6 +25,11 @@ struct NextTrain: ActivityAttributes {
 }
 
 extension NextTrain.ContentState {
+  /// From when the card says its train has left: a minute after it is due, when the app's own screens drop it too.
+  var leftAt: Date? { due?.addingTimeInterval(60) }
+}
+
+extension NextTrain.ContentState {
   /// Follows the train of `last` while it is still coming, else the next one there is time to count to.
   init(_ moment: Moment, after last: Self? = nil) {
     let trains = moment.trains

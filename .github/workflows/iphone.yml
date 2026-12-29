@@ -50,10 +50,10 @@ jobs:
           phone=$(xcrun simctl create Check 'iPhone 17')
           xcrun simctl bootstatus "$phone" -b
           echo "phone=$phone" >> "$GITHUB_ENV"
-      # iOS on this slow Mac is at times too late for the three journeys left out
+      # iOS on this slow Mac is at times too late for the four journeys left out
       # here, with nothing wrong in the app. They run on a faster Mac before each
       # merge, as "GitHub checks" in AGENTS.md says.
-      - name: Build and test all but three journeys
+      - name: Build and test all but four journeys
         run: >
           xcodebuild test -quiet
           -project ios/TwoMinutesOut.xcodeproj -scheme TwoMinutesOut
