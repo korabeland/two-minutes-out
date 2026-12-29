@@ -9,8 +9,8 @@ final class SignInTests: Journey {
   /// has needed more than 30 to ask for a passkey.
   private let patience: TimeInterval = 120
 
-  func testSignsInWithAPasskeyUntilItIsSignedOutElsewhere() throws {
-    try ask("/made-up/sign-in?token=\(Self.session)")
+  func testSignsInWithAPasskeyUntilItIsSignedOutElsewhere() async throws {
+    try await ask("/made-up/sign-in?token=\(Self.session)")
     try makePasskey()
 
     open(session: "none")
@@ -26,7 +26,7 @@ final class SignInTests: Journey {
     see("No saved routes", in: app)
 
     // This signs in another device, and out all the rest.
-    try ask("/made-up/sign-in?token=\(Self.session)&routes=F04-F10:Work")
+    try await ask("/made-up/sign-in?token=\(Self.session)&routes=F04-F10:Work")
     XCTAssert(signIn.waitForExistence(timeout: 45))
     XCTAssertFalse(work.exists)
   }
