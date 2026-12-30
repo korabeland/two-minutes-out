@@ -26,6 +26,8 @@ The app's displayed name is only in `app-name.json`, for the iPhone app too. The
 
 `npm run test:strength` runs [Stryker](https://stryker-mutator.io), which breaks `src/board.ts`, `friends.ts`, `live.ts`, `routes.ts` and `store.ts` in many small ways, one at a time, and counts how many the unit tests notice. It takes many minutes, so neither `npm run check` nor GitHub runs it. It does not count the browser journeys. The report is written to `reports/mutation/`. Its settings are in `stryker.config.json`.
 
+The unit tests noticed 925 of 1,237 breaks (74.8%) before tests for twelve missed faults were added, and 963 (77.8%) with them. Each of those runs took 22 to 25 minutes, six at a time.
+
 ## GitHub checks
 
 GitHub Actions runs `npm run check` on every pull request and on pushes to `main`, from `.github/workflows/checks.yml`. It runs on GitHub's free standard runner with read-only repository permissions and no secrets, so it uses the made-up test key and made-up replies in `test/fixtures/`. Pull requests from forks get the same checks with the same limits.
