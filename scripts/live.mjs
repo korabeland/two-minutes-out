@@ -30,7 +30,7 @@ export async function wrong(address, ask = fetch) {
     const board = await get('/api/board');
     if (board.status !== 401 || json(board.body)?.error !== 'signed_out') return `a stranger was not refused the trains (${board.status})`;
   } catch (error) {
-    return `no answer: ${error.cause?.message ?? error.message}`;
+    return `no answer: ${error.cause?.message || error.cause?.code || error.message}`;
   }
 }
 
