@@ -416,7 +416,6 @@ describe('saved routes', () => {
     expect(route.trains.map((t: any) => [t.min, t.cars])).toEqual(trains.map(([, cars]) => ['4', cars]));
   });
 
-  // The test data holds no Silver train to Rowan Commons at Glimmer Commons and no alert for Silver alone; both are written here.
   it('list the soonest train first, a boarding one ahead of all, and mark a sign that cannot be read', async () => {
     await call('routes', 'POST', { from: 'K07', to: 'C01' });
     // Out of order, as nothing in WMATA's feed promises an order.
@@ -437,6 +436,7 @@ describe('saved routes', () => {
     expect(route.trains.map((t: any) => [t.min, t.sure])).toEqual([['BRD', true], ['3', false], ['9', true]]);
   });
 
+  // The test data holds no Silver train to Rowan Commons at Glimmer Commons and no alert for Silver alone; both are written here.
   it('show the alerts of a train’s line even where its line list stops short of the route', async () => {
     await call('routes', 'POST', { from: 'D13', to: 'C01' });
     vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
