@@ -45,8 +45,13 @@ export async function live(address, { ask = fetch, wait = () => new Promise((r) 
   return false;
 }
 
-if (import.meta.main && !(await live(process.argv[2] ?? ADDRESS))) {
-  // GitHub shows a line starting this way at the top of the run.
-  console.log('::error::The live check failed. The new version is still the live one; see "Publishing" in AGENTS.md to go back.');
-  process.exitCode = 1;
+if (import.meta.main) {
+  // Node allows each of a name's addresses 250 ms to connect, then reports a healthy app on a slower line as ETIMEDOUT.
+  // Imported here because the tests load this file where there is no node:net.
+  (await import('node:net')).setDefaultAutoSelectFamilyAttemptTimeout(2000);
+  if (!(await live(process.argv[2] ?? ADDRESS))) {
+    // GitHub shows a line starting this way at the top of the run.
+    console.log('::error::The live check failed. The new version is still the live one; see "Publishing" in AGENTS.md to go back.');
+    process.exitCode = 1;
+  }
 }
