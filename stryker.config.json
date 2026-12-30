@@ -1,0 +1,12 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "plugins": ["@stryker-mutator/vitest-runner"],
+  "testRunner": "vitest",
+  "vitest": { "related": false },
+  "mutate": ["src/board.ts", "src/friends.ts", "src/live.ts", "src/routes.ts", "src/store.ts"],
+  "mutator": { "excludedMutations": ["StringLiteral"] },
+  "ignoreStatic": true,
+  "coverageAnalysis": "perTest",
+  "reporters": ["clear-text", "progress-append-only", "json"],
+  "concurrency": 6
+}
