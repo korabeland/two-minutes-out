@@ -76,3 +76,7 @@ jobs:
         run: |
           npm run publish:app -- --message "$(git log -1 --format='%h %s')" 2>&1 |
             sed -E 's/[^[:space:]]+@[^[:space:]]+/[hidden]/g'
+      # A failure turns the run red and leaves the new version live.
+      - name: Check the live app
+        if: steps.main.outputs.newest == 'true'
+        run: node scripts/live.mjs

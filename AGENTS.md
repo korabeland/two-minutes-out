@@ -33,6 +33,8 @@ The iPhone app has its own workflow, `.github/workflows/iphone.yml`, which runs 
 
 Every push to `main` publishes the app by itself: once `npm run check` has passed on that commit, the `publish` job in the same workflow runs `npm run publish:app`. Nobody runs a command. If a check or the publish fails, the version already live stays up. Saved routes, sign-in and the Worker secrets are kept.
 
+After publishing, the job runs `scripts/live.mjs`, which asks the live app, signed out, for its page, the sign-in status and the trains, which must be refused. It tries three times, then turns the run red. It undoes nothing: the new version stays live until you go back, as below. It cannot tell whether Metro's data works, and an answer from the version before, while the publish is still spreading, would pass it. The app's address for this check is in the script; change it there when the app moves.
+
 - Only `main` publishes, and only from this public repository. A merge replaces whatever is live, including a branch someone published by hand for a test.
 - Each version this job publishes is labelled with its commit. `npx wrangler deployments list` shows them, newest last.
 - To publish by hand, for example while GitHub is down, run `npm run check` and then `npm run publish:app` from an up-to-date `main`.

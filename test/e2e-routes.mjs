@@ -17,6 +17,7 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { wrong } from '../scripts/live.mjs';
 import { KEY, CODE, origin, counted, requests, until, visitOf, serve, stop, bodies, IPHONE, IPAD, MAC, device, shot, signIn, sees, route, shows, add, save, soundInAll, untold, told, close, wake } from './e2e-support.mjs';
 
 try {
@@ -26,6 +27,8 @@ try {
   const stranger = await fetch(`${origin}/api/board`);
   assert.equal(stranger.status, 401);
   assert.deepEqual(await stranger.json(), { error: 'signed_out' });
+  // The check that runs after each publish must agree that this app is well.
+  assert.equal(await wrong(origin), undefined);
 
   const phone = await device(IPHONE);
   await phone.page.goto(origin);
