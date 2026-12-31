@@ -309,6 +309,20 @@ try {
   await new Promise((r) => setTimeout(r, 500));
   assert.equal(reads - before, 1, 'reads at once when shown again');
 
+  // From a failed check run: an answer whose status arrives and whose body does not was taken as an empty one, and the
+  // page stopped at "Invalid time value", showing no notice and reading no more.
+  const errors = [];
+  const noted = (error) => errors.push(error.message);
+  mac.page.on('pageerror', noted);
+  await mac.page.route('**/api/board*', (request) => request.fulfill({ contentType: 'application/json', body: '{"routes":[' }));
+  await wake(mac);
+  await sees(mac.page, /No signal\. Last updated \d+:\d\d [AP]M\./);
+  await untold(mac.page);
+  assert.equal(await after(61_000), 1, 'goes on reading by itself, after longer for the failed read');
+  await mac.page.getByText('No signal.').waitFor({ state: 'hidden' });
+  assert.deepEqual(errors, []);
+  mac.page.off('pageerror', noted);
+
   // Without a signal the numbers are only about right, and after 5 minutes the clock times are the last known.
   // The open route tells each train's time in the big number and in the list, which must agree. Its first train
   // is given an end of its own, so that naming it once it has left shows.
