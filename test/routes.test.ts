@@ -1,6 +1,7 @@
 // Intent: the plan that each saved route shows its next trains, including trains that run past their
 // line's usual ends, whether the route or the train's destination is the part out there. Some Silver trains run to Glimmer Commons and some Yellow to Opal Terrace;
 // the test data holds neither, so those two signs are written here.
+// From the check that found faults passing every test: a sign cut short that fits two stations is not guessed.
 import { expect, it } from 'vitest';
 import { Network } from '../src/routes';
 import { Wmata, type Prediction } from '../src/wmata';
@@ -18,6 +19,7 @@ const train = (line: string, destinationName: string, destinationCode: string | 
 });
 
 it.each([
+  ['Mesa Commons to Quarry Point, a sign that fits several stations', 'D05', 'D11', train('OR', 'Glimmer', null), 'unknown'],
   ['Rowan Commons to Fennel Hill', 'N12', 'C01', train('SV', 'Glimmer Commons', 'D13'), 'yes'],
   ['Fennel Hill to Rowan Commons', 'C01', 'N12', train('SV', 'Glimmer Commons', 'D13'), 'no'],
   ['Rowan Commons to Fennel Hill, sign only', 'N12', 'C01', train('SV', 'GlimmerCommons', null), 'yes'],

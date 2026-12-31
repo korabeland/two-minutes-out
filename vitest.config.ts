@@ -1,7 +1,9 @@
 import { cloudflareTest } from '@cloudflare/vitest-plugin';
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 
 export default defineConfig({
+  // Stryker keeps copies of the project, tests included, in this folder, and an interrupted run leaves them there.
+  test: { exclude: [...configDefaults.exclude, '**/.stryker-tmp/**'] },
   plugins: [
     cloudflareTest({
       wrangler: { configPath: './wrangler.jsonc' },

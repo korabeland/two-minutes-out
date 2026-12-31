@@ -3,6 +3,8 @@
 // Nothing of the owner's is read or changed for them, nothing of theirs is stored, and no cookie is set. The server
 // keeps only the link's hash, an ended link stops at the next request, the limits are the owner's, one read serves
 // owner and friends, and friends' reads are capped, also while WMATA fails, so that they cannot use up the owner's.
+// From the check that found faults passing every test: fare reads are among the capped ones, a second saved stop
+// joins the first, and a friend can turn a route around.
 // The stations, stops and times are made up.
 import { abortAllDurableObjects, env, runInDurableObject, SELF } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -186,6 +188,8 @@ describe('a friend’s trips', () => {
     expect(listed).toEqual({ ...mine, routes: mine.routes.map((route: any) => ({ ...route, travel: null })) });
     const { id } = routes[0];
     expect((await friend(secret, 'board', { saved, live: id })).body).toEqual((await owner(`board?live=${id}`)).body);
+    const turned = (await friend(secret, 'board', { saved, live: id, turned: true })).body;
+    expect(turned).toEqual((await owner(`board?live=${id}&turned`)).body);
   });
 
   it('come back with the saved one among them, for the phone to keep', async () => {
@@ -206,6 +210,9 @@ describe('a friend’s trips', () => {
     expect(stops).toEqual([{ ...stop, after: 8 }]);
     const changed = await friend(secret, 'bus/saved', { saved: { routes: [], stops, last: 9 }, ...stop, buses: ['D5X'] });
     expect(changed.body.stops).toEqual([{ ...stop, buses: ['D5X'], after: 8 }]);
+    const work = { stop: '9000002', buses: ['D50'], name: 'Work' };
+    const both = await friend(secret, 'bus/saved', { saved: { routes: [], stops: changed.body.stops, last: 9 }, ...work });
+    expect(both.body.stops).toEqual([...changed.body.stops, { ...work, after: 9 }]);
   });
 
   const routes = codes.slice(0, 20).map((from, i) => ({ id: i + 1, from, to: codes[i + 30], name: null }));
@@ -295,6 +302,12 @@ describe('reading WMATA', () => {
     await friend(secret, 'board', { saved: { ...TRIPS, stops }, live: 1 });
     // Of these 19 reads only those that came back meanwhile are made, one in five seconds.
     expect(reads(SCHEDULE) + reads(FARE) - spent).toBeLessThan(5);
+
+    // Each open route not looked at before asks for its fare.
+    const fares = reads(FARE);
+    for (const to of codes.slice(20, 30))
+      await friend(secret, 'board', { saved: { ...NOTHING, routes: [{ ...ROUTE, to }], last: 1 }, live: 1 });
+    expect(reads(FARE) - fares).toBeLessThan(5);
 
     await owner('bus/saved', 'POST', { stop: '9000001', buses: ['D50'], name: 'Home' });
     expect((await owner('board')).body.buses.stops[1].direction).toBe('South');
