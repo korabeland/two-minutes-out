@@ -140,9 +140,12 @@ async function request(path, method = 'GET', body, { read = method === 'GET', he
   } catch {
     throw new Error(read ? 'offline' : 'unanswered');
   }
-  const data = await response.json().catch(() => ({}));
+  const data = await response.json().catch(() => null);
   if (response.status === 401) showSignIn(true);
-  if (!response.ok) throw Object.assign(new Error(data.error ?? (read ? 'unavailable' : 'unanswered')), { data });
+  if (!response.ok) throw Object.assign(new Error(data?.error ?? (read ? 'unavailable' : 'unanswered')), { data });
+  // The status can arrive and the body not, on a weak signal or past the time limit. Taken as an empty answer, it
+  // leaves a read time that is not a number, which stops the page from showing or reading anything more.
+  if (data === null) throw new Error(read ? 'offline' : 'unanswered');
   return data;
 }
 
