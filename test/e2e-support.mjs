@@ -51,22 +51,31 @@ export const visitOf = (visit) =>
     .filter(({ distinct_id }) => distinct_id === visit)
     .map(({ event, properties: { $process_person_profile, $geoip_disable, country, ...rest } }) => [event, rest]);
 
+/** Only a start that hangs gets this far: a slow one ends when Wrangler says it is ready, and a quit at once. */
+const HUNG = 180_000;
 let server;
 export async function serve(vars) {
   server = spawn(
     'node_modules/.bin/wrangler',
     ['dev', 'test/recorded-worker.ts', '--port', String(port), '--inspector-port', String(inspector), '--persist-to', state, '--show-interactive-dev-session=false',
       ...Object.entries({ ...counting, ...vars }).flatMap(([name, value]) => ['--var', `${name}:${value}`])],
-    { stdio: 'ignore', detached: true },
+    // Given a channel, `wrangler dev` sends DEV_SERVER_READY over it once the Worker answers.
+    { stdio: ['ignore', 'pipe', 'pipe', 'ipc'], detached: true },
   );
-  for (let i = 0; i < 200; i++) {
-    if (await fetch(origin).then((r) => r.ok, () => false)) return;
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  throw new Error('the local Worker did not start');
+  // Read to the end, or a full pipe stops the Worker. Shown only for a start that failed.
+  let output = '';
+  for (const stream of [server.stdout, server.stderr]) stream.on('data', (piece) => (output = (output + piece).slice(-4000)));
+  let hung;
+  await new Promise((resolve, reject) => {
+    const failed = (what) => reject(new Error(`the local Worker ${what}\n${output}`));
+    server.on('message', (message) => JSON.parse(message).event === 'DEV_SERVER_READY' && resolve());
+    server.once('error', (error) => failed(`did not start: ${error.message}`));
+    server.once('close', (code, signal) => failed(`quit before it was ready (${signal ?? `exit ${code}`})`));
+    hung = setTimeout(failed, HUNG, `was not ready after ${HUNG / 1000} seconds`);
+  }).finally(() => clearTimeout(hung));
 }
 export async function stop() {
-  if (!server || server.exitCode !== null) return;
+  if (!server || server.exitCode !== null || server.signalCode !== null) return;
   const gone = new Promise((r) => server.once('exit', r));
   process.kill(-server.pid, 'SIGTERM');
   await gone;
