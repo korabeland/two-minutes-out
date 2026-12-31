@@ -7,6 +7,9 @@
 // plan: it reads the server's own reply, so a change of that format must not pass unnoticed. It signs in with a fresh
 // passkey check and a code that works once, for about 60 seconds, for the app that asked and at no other address, and is
 // stored hashed; Settings lists it as the iPhone app, and removing it or its passkey ends it.
+// From the check that found faults passing every test: use renews a sign-in, a passkey is refused without proof of a
+// face or fingerprint, the soonest train comes first with a boarding one ahead of all, a sign that cannot be read is
+// marked, and the map gives a train its dot only where one of WMATA's trips can be that train.
 import { abortAllDurableObjects, env, runInDurableObject, SELF } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import sample from '../ios/Tests/board.json';
@@ -40,8 +43,11 @@ const base64url = (bytes: Uint8Array) =>
   btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
 const keep = (id: string, key = new Uint8Array(1)) =>
   runInDurableObject(store(), (_, state) => void state.storage.sql.exec('INSERT INTO passkeys VALUES (?, ?, 0)', id, key));
-/** Makes a passkey, and gives what a device sends once it has seen the right face: to any address, with more beside it. */
-async function makePasskey(id: string) {
+/**
+ * Makes a passkey, and gives what a device sends with it, to any address, with more beside it. `flags` is what the
+ * device says it checked: 0x05 is someone present whose face or fingerprint it verified, 0x01 only someone present.
+ */
+async function makePasskey(id: string, flags = 0x05) {
   const pair = (await crypto.subtle.generateKey('Ed25519', true, ['sign', 'verify'])) as CryptoKeyPair;
   const raw = new Uint8Array((await crypto.subtle.exportKey('raw', pair.publicKey)) as ArrayBuffer);
   // The public key as a passkey carries it: an Ed25519 key in COSE.
@@ -49,8 +55,8 @@ async function makePasskey(id: string) {
   return async (path: string, more: object = {}) => {
     const { challenge } = (await (await call('auth/login/options', 'POST', {}, { cookie: '' })).json()) as any;
     const client = new TextEncoder().encode(JSON.stringify({ type: 'webauthn.get', challenge, origin: ORIGIN }));
-    // The site, then "present and verified", then a counter that stays 0, as Apple's does.
-    const authenticator = new Uint8Array([...(await sha256(new URL(ORIGIN).hostname)), 0x05, 0, 0, 0, 0]);
+    // The site, then what was checked, then a counter that stays 0, as Apple's does.
+    const authenticator = new Uint8Array([...(await sha256(new URL(ORIGIN).hostname)), flags, 0, 0, 0, 0]);
     const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', client));
     const signature = await crypto.subtle.sign('Ed25519', pair.privateKey, new Uint8Array([...authenticator, ...digest]));
     const response = {
@@ -111,8 +117,14 @@ it('refuses a write sent from another site', async () => {
   expect(response.status).toBe(403);
 });
 
+it('lets no passkey in without proof of a face or fingerprint', async () => {
+  const unverified = await makePasskey('mine', 0x01);
+  const reply = await unverified('auth/login/verify');
+  expect([reply.status, reply.headers.get('set-cookie')]).toEqual([400, null]);
+});
+
 describe('a signed-in session', () => {
-  it('still works 31 days later, and ends once unused past its life', async () => {
+  it('lasts past its first 90 days while it is used, and ends once unused past its life', async () => {
     await signIn();
     const start = Date.now();
     vi.useFakeTimers({ toFake: ['Date'] });
@@ -120,7 +132,9 @@ describe('a signed-in session', () => {
     const later = await call('routes');
     expect(later.status).toBe(200);
     expect(later.headers.get('set-cookie')).toContain('Max-Age=7776000; HttpOnly; Secure');
-    vi.setSystemTime(start + 31 * 86_400_000 + SESSION_LIFE + 1);
+    vi.setSystemTime(start + 100 * 86_400_000);
+    expect((await call('routes')).status).toBe(200);
+    vi.setSystemTime(start + 100 * 86_400_000 + SESSION_LIFE + 1);
     expect((await call('routes')).status).toBe(401);
   });
 
@@ -402,6 +416,26 @@ describe('saved routes', () => {
     expect(route.trains.map((t: any) => [t.min, t.cars])).toEqual(trains.map(([, cars]) => ['4', cars]));
   });
 
+  it('list the soonest train first, a boarding one ahead of all, and mark a sign that cannot be read', async () => {
+    await call('routes', 'POST', { from: 'K07', to: 'C01' });
+    // Out of order, as nothing in WMATA's feed promises an order.
+    vi.stubGlobal('fetch', (url: string, init: RequestInit) =>
+      url.includes('/GetPrediction/')
+        ? Promise.resolve(
+            Response.json({
+              Trains: [['9', 'Glimmer Commons', 'D13'], ['3', 'Special', null], ['BRD', 'Glimmer Commons', 'D13']].map(
+                ([Min, DestinationName, DestinationCode]) => ({
+                  LocationCode: 'K07', Line: 'OR', DestinationName, DestinationCode, Min, Car: '8', Group: '1',
+                }),
+              ),
+            }),
+          )
+        : madeUpWmata(url, init),
+    );
+    const [route] = (await board()).routes;
+    expect(route.trains.map((t: any) => [t.min, t.sure])).toEqual([['BRD', true], ['3', false], ['9', true]]);
+  });
+
   // The test data holds no Silver train to Rowan Commons at Glimmer Commons and no alert for Silver alone; both are written here.
   it('show the alerts of a train’s line even where its line list stops short of the route', async () => {
     await call('routes', 'POST', { from: 'D13', to: 'C01' });
@@ -580,6 +614,24 @@ describe('saved routes', () => {
       near(at.riding, [[6, 60], [7, 180], [8, 300]]);
       near(at.next, [[3, 60], [4, 180], [5, 300], [6, 420], [7, 540], [8, 660]]);
       near(at.far.slice(0, 3), [[-1, 120], [0, 220], [3, 420]]);
+    });
+
+    it('give a train its dot only where one of the trips can be that train', async () => {
+      const id = await save('A03', 'B02');
+      metro(
+        [sign('A03', 'B11', 'Oak Gate', 'BRD'), sign('A03', 'B11', 'Oak Gate', '9')],
+        [
+          // At the platform, so its times no longer hold that station.
+          trip('boarding', ['A02', 120], ['A01', 240], ['B01', 360], ['B02', 480], ['B11', 1700]),
+          // At the minute the second sign gives, but it ends before that train does.
+          trip('elsewhere', ['A03', 540], ['A02', 660], ['A01', 780], ['B01', 900]),
+          // The right way, 11 minutes after the second sign's time.
+          trip('late', ['A03', 1200], ['A02', 1320], ['A01', 1440], ['B11', 2900]),
+        ],
+      );
+      const shown = await live(id);
+      expect(shown.trips).toEqual(['boarding', null]);
+      expect(shown.moving.map((m: any) => m.id)).toContain('boarding');
     });
 
     it('turn around for the way home', async () => {

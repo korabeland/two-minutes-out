@@ -8,6 +8,7 @@
     "test": "vitest run",
     "e2e": "node test/e2e-routes.mjs && node test/e2e-buses.mjs",
     "check": "node scripts/check.mjs",
+    "test:strength": "stryker run",
     "publish:app": "wrangler deploy"
   },
   "dependencies": {
@@ -18,6 +19,8 @@
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.13.2",
     "@cloudflare/workers-types": "5.20261217.1",
+    "@stryker-mutator/core": "10.2.0",
+    "@stryker-mutator/vitest-runner": "10.2.0",
     "axe-core": "4.14.1",
     "esbuild": "0.28.2",
     "playwright-core": "1.66.1",

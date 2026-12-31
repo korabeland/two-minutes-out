@@ -13,6 +13,7 @@ Needs Node 24 and, for the browser journey, Google Chrome.
 | Install | `npm install` |
 | Test everything | `npm run check` (types, unit tests and the two browser journey halves, all at once; fails if any one fails) |
 | Typecheck only | `npm run typecheck` |
+| Measure how strong the tests are | `npm run test:strength` (slow, only on request; see “Test strength”) |
 | Run one test file | `npx vitest run test/<name>.test.ts` (for example `test/wmata.test.ts`) |
 | Run locally on made-up test data | `npx wrangler dev test/recorded-worker.ts --var WMATA_API_KEY:any --var SETUP_CODE:LOCAL --var TRAINS:moving` |
 | Publish | Merge to `main` (see “Publishing”) |
@@ -20,6 +21,12 @@ Needs Node 24 and, for the browser journey, Google Chrome.
 There is no separate build step. Before it runs or publishes, Wrangler runs `scripts/build.mjs`, which writes the libraries the page uses, `index.html`, `friend.html`, `iphone.html`, the manifest and a minified `count.js` into `public/`. Edit the sources in `page/`. The first two pages come from `page/index.html`: what stands between `<!--owner-->` and `<!--/owner-->` is only on the owner's page, and `friend` marks a friend's.
 
 The app's displayed name is only in `app-name.json`, for the iPhone app too. The WMATA wording and the word "Metro" for the rail system and its buses are not the app's name.
+
+## Test strength
+
+`npm run test:strength` runs [Stryker](https://stryker-mutator.io), which breaks `src/board.ts`, `friends.ts`, `live.ts`, `routes.ts` and `store.ts` in many small ways, one at a time, and counts how many the unit tests notice. It takes many minutes, so neither `npm run check` nor GitHub runs it. It does not count the browser journeys. The report is written to `reports/mutation/`. Its settings are in `stryker.config.json`.
+
+The unit tests noticed 925 of 1,237 breaks (74.8%) before tests for twelve missed faults were added, and 963 (77.8%) with them. Each of those runs took 22 to 25 minutes, six at a time.
 
 ## GitHub checks
 
