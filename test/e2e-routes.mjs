@@ -298,15 +298,19 @@ try {
       document.dispatchEvent(new Event('visibilitychange'));
     }, value);
   await mac.page.reload();
-  await shows(mac.page, /Prairie Fields to Basalt Point/);
-  await new Promise((r) => setTimeout(r, 500));
+  // With its times: the saved route alone shows while the trains are still being read, and running the clock then
+  // would time that read out.
+  await shows(mac.page, /Red Line to Oak Gate, 14 minutes.* Prairie Fields to Basalt Point/);
   assert.equal(await after(20_000), 0);
   assert.equal(await after(6_000), 1, 'reads again after 25 seconds');
   await visibility('hidden');
   assert.equal(await after(120_000), 0, 'reads nothing while hidden');
   const before = reads;
+  const shown = mac.page.waitForResponse('**/api/board*');
   await visibility('visible');
-  await new Promise((r) => setTimeout(r, 500));
+  await (await shown).finished();
+  // A read that running the clock timed out leaves its notice up until this answer is on screen.
+  await mac.page.getByText('No signal.').waitFor({ state: 'hidden' });
   assert.equal(reads - before, 1, 'reads at once when shown again');
 
   // From a failed check run: an answer whose status arrives and whose body does not was taken as an empty one, and the
