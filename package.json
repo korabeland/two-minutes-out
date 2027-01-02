@@ -1,5 +1,6 @@
 {
   "name": "two-minutes-out",
+  "description": "Private web app with live DC Metro train and bus times for saved trips, plus rail delays and elevator outages.",
   "private": true,
   "type": "module",
   "scripts": {
